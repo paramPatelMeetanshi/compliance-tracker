@@ -1,0 +1,7 @@
+node_modules/
+client/node_modules/
+client/dist/
+server/db.json
+server/db.v1.bak.json
+.vercel
+.env*
