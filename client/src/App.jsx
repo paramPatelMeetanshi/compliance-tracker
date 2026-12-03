@@ -20,8 +20,8 @@ import Users from './pages/Users.jsx';
 
 const NAV = [
   ['Home', [['dashboard', 'Dashboard', LayoutDashboard], ['today', 'Today', CalendarCheck]]],
-  ['Clients', [['companies', 'Companies', Building2], ['dsc', 'DSC & eSign', KeyRound]]],
-  ['Work', [['tasks', 'Compliance / KYC', ClipboardCheck], ['challans', 'Monthly challans', ReceiptText], ['claims', 'Claims & complaints', HandCoins]]],
+  ['Clients', [['companies', 'Companies', Building2]]],
+  ['Work', [['tasks', 'Compliance / KYC', ClipboardCheck], ['challans', 'Monthly challans', ReceiptText], ['claims', 'Claims & complaints', HandCoins], ['dsc', 'DSC & eSign', KeyRound]]],
   ['Register', [['register', 'Inward / Outward', Mailbox]]],
   ['Reports', [['report', 'Pending by company', FileBarChart]]],
   ['Review', [['approvals', 'Approvals', ListChecks], ['activity', 'Activity log', History]]],
