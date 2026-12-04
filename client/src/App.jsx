@@ -21,14 +21,14 @@ import Users from './pages/Users.jsx';
 const NAV = [
   ['Home', [['dashboard', 'Dashboard', LayoutDashboard], ['today', 'Today', CalendarCheck]]],
   ['Clients', [['companies', 'Companies', Building2]]],
-  ['Work', [['tasks', 'Compliance / KYC', ClipboardCheck], ['challans', 'Monthly challans', ReceiptText], ['claims', 'Claims & complaints', HandCoins], ['dsc', 'DSC & eSign', KeyRound]]],
+  ['Work', [['tasks', 'KYC', ClipboardCheck], ['challans', 'Compliance', ReceiptText], ['claims', 'Claims & complaints', HandCoins], ['dsc', 'DSC & eSign', KeyRound]]],
   ['Register', [['register', 'Inward / Outward', Mailbox]]],
   ['Reports', [['report', 'Pending by company', FileBarChart]]],
   ['Review', [['approvals', 'Approvals', ListChecks], ['activity', 'Activity log', History]]],
   ['Settings', [['masters', 'Masters', SlidersHorizontal], ['users', 'Users & access', UsersIcon]]],
 ];
 const PAGES = { approvals: Approvals, activity: Activity, dashboard: Dashboard, today: Today, companies: Companies, dsc: Dsc, tasks: (p) => <Work kind="tasks" {...p} />, claims: (p) => <Work kind="claims" {...p} />, challans: Challans, register: Register, report: Reports, masters: Masters, users: Users };
-const TITLES = { approvals: ['Approvals', 'Changes waiting for the owner, and what happened to each one.'], activity: ['Activity log', 'Who changed what, and when.'], dashboard: ['Dashboard', 'Pending work for each staff member. Click any number to see the list.'], today: ['Today', 'What to do today.'], companies: ['Companies', 'Every client company in one place.'], dsc: ['DSC & eSign', 'Expiry, follow-ups and companies that cannot file.'], tasks: ['Compliance / KYC', 'Returns, UAN, TIC, nominations and KYC jobs.'], claims: ['Claims & complaints', 'Employee PF claims with due dates.'], challans: ['Monthly challans', 'PF, ESIC and P.Tax checklist for the month.'], register: ['Inward / Outward', 'Documents, DSC tokens and letters coming in and going out.'], report: ['Pending by company', 'Which company still has work open.'], masters: ['Masters', 'Every dropdown, status and time limit in the app.'], users: ['Users & access', 'Who can see which companies.'] };
+const TITLES = { approvals: ['Approvals', 'Changes waiting for the owner, and what happened to each one.'], activity: ['Activity log', 'Who changed what, and when.'], dashboard: ['Dashboard', 'Pending work for each staff member. Click any number to see the list.'], today: ['Today', 'What to do today.'], companies: ['Companies', 'Every client company in one place.'], dsc: ['DSC & eSign', 'Expiry, follow-ups and companies that cannot file.'], tasks: ['KYC', 'UAN, TIC, UAN & TIC, PF KYC, TIC update and E-Nomination jobs.'], claims: ['Claims & complaints', 'Employee PF claims with due dates.'], challans: ['Compliance', 'Monthly returns & receipts checklist (PF, ESIC, PT, ER-1).'], register: ['Inward / Outward', 'Documents, DSC tokens and letters coming in and going out.'], report: ['Pending by company', 'Which company still has work open.'], masters: ['Masters', 'Every dropdown, status and time limit in the app.'], users: ['Users & access', 'Who can see which companies.'] };
 
 function Login({ onPick }) {
   const [users, setUsers] = useState([]);

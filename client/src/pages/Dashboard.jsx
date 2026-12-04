@@ -4,7 +4,8 @@ import { api } from '../api.js';
 import { useApp, weekdayIso } from '../ctx.js';
 
 const MODULES = [
-  { key: 'Compliance / KYC pending', label: 'Compliance / KYC', color: '#3b6fe0', filter: (r) => r.section === 'Compliance / KYC pending' },
+  { key: 'KYC pending', label: 'KYC', color: '#3b6fe0', filter: (r) => r.section === 'KYC pending' },
+  { key: 'Compliance pending', label: 'Compliance', color: '#0ea5e9', filter: (r) => r.section === 'Compliance pending' },
   { key: 'Claims pending', label: 'Claims', color: '#e9a21b', filter: (r) => r.section === 'Claims pending' },
   { key: 'eSign', label: 'eSign pending', color: '#e5484d', filter: (r) => r.section === 'eSign' && r.key !== 'esign.ACTIVE' },
   { key: 'DSC', label: 'DSC pending', color: '#8b5cf6', filter: (r) => r.section === 'DSC' && r.key !== 'dsc.ACTIVE' },
@@ -123,12 +124,19 @@ export default function Dashboard() {
         <button className="kpi red" onClick={() => go('tasks', { tab: 'overdue' })}>
           <div>
             <div className="big num">{A.overdueTasks + A.overdueClaims}</div>
-            <div className="klabel">Overdue jobs &amp; claims</div>
-            <div className="ksub">{A.overdueTasks} jobs · {A.overdueClaims} claims</div>
+            <div className="klabel">Overdue KYC &amp; claims</div>
+            <div className="ksub">{A.overdueTasks} KYC · {A.overdueClaims} claims</div>
           </div>
           <div className="kpi-ico"><AlertTriangle size={22} /></div>
         </button>
       </div>
+
+      {A.stabilityDue > 0 && (
+        <div className="note row" style={{ marginBottom: 18, justifyContent: 'space-between' }}>
+          <span><b>Factory Stability Certificate (5-year renewal):</b> {A.stabilityDue} {A.stabilityDue === 1 ? 'company is' : 'companies are'} due for renewal within 90 days or overdue.</span>
+          <button className="btn sm pri" onClick={() => go('companies', { tab: 'stability_due' })}>View companies</button>
+        </div>
+      )}
 
       {/* 2. Overview Charts: Module-wise & Staff-wise */}
       <div className="charts-grid">

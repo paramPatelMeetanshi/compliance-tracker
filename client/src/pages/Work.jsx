@@ -7,7 +7,7 @@ import usePending from '../hooks/usePending.js';
 import { changeText } from '../fieldmeta.js';
 
 const CFG = {
-  tasks: { entity: 'task', workKey: 'compliance_work', statusKey: 'task_status', doneCode: 'DONE', who: 'Employee / work details', add: 'Add job' },
+  tasks: { entity: 'task', workKey: 'compliance_work', statusKey: 'task_status', doneCode: 'DONE', who: 'Employee / work details', add: 'Add KYC job' },
   claims: { entity: 'claim', workKey: 'claim_work', statusKey: 'claim_status', doneCode: 'SETTLE', who: 'Employee name', add: 'Add claim' },
 };
 
@@ -34,7 +34,7 @@ export default function Work({ kind, params }) {
           <button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />{cfg.add}</button>
         </div>
         {fopen && <div className="filters">
-          <div><label className="label">Work type</label><select className="select" value={work} onChange={(e) => setWork(e.target.value)} aria-label="Work type"><option value="">All work types</option>{meta.lookups[cfg.workKey].options.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</select></div>
+          <div><label className="label">Work type</label><select className="select" value={work} onChange={(e) => setWork(e.target.value)} aria-label="Work type"><option value="">All work types</option>{meta.lookups[cfg.workKey].options.filter((o) => o.active).map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</select></div>
           {isAdmin && <div><label className="label">Assigned to</label><select className="select" value={tg} onChange={(e) => setTg(e.target.value)} aria-label="Assigned to"><option value="">All staff</option><option value="__none">Unassigned</option>{meta.staff.filter((u) => u.role === 'employee').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>}
         </div>}
         <div className="tablewrap">{shown.length || newRows.length ? <table className="t"><thead><tr><th>Date</th><th>Company</th><th>Assigned to</th><th>Work</th><th>{kind === 'claims' ? 'Employee' : 'Details'}</th>{kind === 'claims' && <th>UAN</th>}<th>Due</th><th>Status</th><th>Done</th><th>Late</th><th /></tr></thead><tbody>

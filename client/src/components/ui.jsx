@@ -10,12 +10,13 @@ export function Field({ label, help, children, full, hint }) {
   return <div className={full ? 'full' : ''}><label className="label">{label}<Help text={help} /></label>{children}{hint && <div className="hint">{hint}</div>}</div>;
 }
 
-export function LookupSelect({ lk, value, onChange, allowEmpty = true, emptyLabel = '— Select —', ...rest }) {
+export function LookupSelect({ lk, value, onChange, allowEmpty = true, emptyLabel = '— Select —', onlyCodes, ...rest }) {
   const { opts } = useApp();
+  const list = onlyCodes ? opts(lk, value).filter((o) => onlyCodes.includes(o.code) || o.code === value) : opts(lk, value);
   return (
     <select className="select" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} {...rest}>
       {allowEmpty && <option value="">{emptyLabel}</option>}
-      {opts(lk, value).map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
+      {list.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
     </select>
   );
 }
