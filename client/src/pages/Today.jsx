@@ -17,7 +17,7 @@ export default function Today() {
   const mine = new Set([g]);
   const planned = meta.schedule.filter((s) => s.weekday === wd && s.user === g).map((s) => d.rows.find((r) => r.key === s.metric)).filter(Boolean);
   const overdue = [
-    ...tasks.filter((t) => t.pending && t.delay > 0).map((t) => ({ ...t, kind: 'tasks', type: 'Compliance', lk: 'compliance_work' })),
+    ...tasks.filter((t) => t.pending && t.delay > 0).map((t) => ({ ...t, kind: 'tasks', type: 'KYC', lk: 'compliance_work' })),
     ...claims.filter((t) => t.pending && t.delay > 0).map((t) => ({ ...t, kind: 'claims', type: 'Claim', lk: 'claim_work' })),
   ].filter((x) => mine.has(byId.get(x.companyId)?.assignedTo)).sort((a, b) => b.delay - a.delay);
   const done = async (x) => { try { const res = await api.patch(`/${x.kind}/${x.id}`, { status: x.kind === 'tasks' ? 'DONE' : 'SETTLE' }); saved(res, 'Marked done.'); load(); pt.reload(); pc.reload(); } catch (e) { notify(e.message, true); } };

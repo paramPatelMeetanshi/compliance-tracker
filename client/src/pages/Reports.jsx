@@ -41,14 +41,14 @@ export default function Reports() {
       <div className="toolbar">
         <div className="search"><Search size={17} /><input className="input" placeholder="Search company or file no." value={f.q} onChange={set('q')} aria-label="Search" /></div>
         <FilterToggle open={open} onToggle={() => setOpen(!open)} count={nActive} onClear={clear} />
-        <button className="btn" onClick={() => downloadCsv('company-wise-pending.csv', [['Company', 'Assigned to', 'Status', 'Pending jobs', 'Pending claims', 'Documents pending', 'eSign', 'DSC'], ...shown.map((r) => { const c = byId.get(r.companyId); return [c?.name, uname(c?.assignedTo), lab('company_status', c?.status), r.tasks, r.claims, r.docs.map((d) => docName[d]).join(' / '), lab('signature_status', r.esign), lab('signature_status', r.dsc)]; })])}><Download size={16} />Export Excel</button>
+        <button className="btn" onClick={() => downloadCsv('company-wise-pending.csv', [['Company', 'Assigned to', 'Status', 'Pending KYC', 'Pending claims', 'Documents pending', 'eSign', 'DSC'], ...shown.map((r) => { const c = byId.get(r.companyId); return [c?.name, uname(c?.assignedTo), lab('company_status', c?.status), r.tasks, r.claims, r.docs.map((d) => docName[d]).join(' / '), lab('signature_status', r.esign), lab('signature_status', r.dsc)]; })])}><Download size={16} />Export Excel</button>
         <button className="btn" onClick={() => window.print()}><Printer size={16} />Print</button>
       </div>
       {open && <div className="filters">
         {isAdmin && <Sel k="who" label="Assigned to"><option value="">All staff</option><option value="__none">Unassigned</option>{meta.staff.filter((u) => u.role === 'employee').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Sel>}
         <Sel k="status" label="Company status"><option value="">All</option>{meta.lookups.company_status.options.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</Sel>
-        <Sel k="jobs" label="Pending jobs"><option value="">Any</option><option value="yes">Has pending jobs</option><option value="no">No pending jobs</option></Sel>
-        <Sel k="jobType" label="Job type"><option value="">All types</option>{meta.lookups.compliance_work.options.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</Sel>
+        <Sel k="jobs" label="Pending KYC"><option value="">Any</option><option value="yes">Has pending KYC</option><option value="no">No pending KYC</option></Sel>
+        <Sel k="jobType" label="KYC type"><option value="">All types</option>{meta.lookups.compliance_work.options.filter((o) => o.active).map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</Sel>
         <Sel k="claims" label="Pending claims"><option value="">Any</option><option value="yes">Has pending claims</option><option value="no">No pending claims</option></Sel>
         <Sel k="claimType" label="Claim type"><option value="">All types</option>{meta.lookups.claim_work.options.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</Sel>
         <Sel k="docs" label="Documents pending"><option value="">Any</option><option value="any">Something pending</option><option value="none">Nothing pending</option>{DOCS.map(([k]) => <option key={k} value={k}>{docName[k]} pending</option>)}</Sel>
@@ -57,7 +57,7 @@ export default function Reports() {
         <div><label className="label">Companies with nothing pending</label><label className="row" style={{ gap: 8, minHeight: 40 }}><input type="checkbox" checked={f.showAll} onChange={set('showAll')} />Show them too</label></div>
       </div>}
       <div className="muted" style={{ padding: '8px 14px' }}>{shown.length} companies{f.showAll ? '' : ' with open work'}.</div>
-      <div className="tablewrap">{shown.length ? <table className="t"><thead><tr><th>#</th><th>Company</th><th>Assigned to</th><th>Pending jobs</th><th>Pending claims</th><th>Documents pending</th><th>eSign</th><th>DSC</th></tr></thead><tbody>
+      <div className="tablewrap">{shown.length ? <table className="t"><thead><tr><th>#</th><th>Company</th><th>Assigned to</th><th>Pending KYC</th><th>Pending claims</th><th>Documents pending</th><th>eSign</th><th>DSC</th></tr></thead><tbody>
         {pg.slice.map((r, i) => { const c = byId.get(r.companyId); const q = { assignee: c?.assignedTo ? String(c.assignedTo) : '__none' }; return <tr key={r.companyId}><td className="num muted">{pg.page * pg.size + i + 1}</td><td><b>{c?.name}</b><div className="muted" style={{ fontSize: '.82rem' }}>File {c?.fileNo}</div></td><td>{c?.assignedTo ? uname(c.assignedTo) : '—'}</td>
           <td>{r.tasks ? <a style={{ cursor: 'pointer' }} className="chip chip-amber num" title={breakdown(r.tasksByWork, 'compliance_work')} onClick={() => go('tasks', { tab: 'pending', ...q })}>{r.tasks}</a> : '—'}{r.tasks > 0 && <div className="muted" style={{ fontSize: '.82rem' }}>{breakdown(r.tasksByWork, 'compliance_work')}</div>}</td>
           <td>{r.claims ? <a style={{ cursor: 'pointer' }} className="chip chip-blue num" title={breakdown(r.claimsByWork, 'claim_work')} onClick={() => go('claims', { tab: 'pending', ...q })}>{r.claims}</a> : '—'}{r.claims > 0 && <div className="muted" style={{ fontSize: '.82rem' }}>{breakdown(r.claimsByWork, 'claim_work')}</div>}</td>

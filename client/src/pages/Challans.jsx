@@ -18,7 +18,7 @@ function Cell({ value, pending, onChange, label }) {
 // the financial year (April to March) that a given date falls in
 const fyStart = (iso) => (+iso.slice(5, 7) >= 4 ? +iso.slice(0, 4) : +iso.slice(0, 4) - 1);
 
-export default function Challans() {
+export default function Challans({ params = {} }) {
   const { today, meta, isAdmin, saved, notify } = useApp();
   const [view, setView] = useState('month'); // 'month' = all companies, one month | 'company' = one company, 12 months
   const [pend, setPend] = useState({}); // my requests waiting for approval: `${companyId}|${month}|${item}` -> status
@@ -34,23 +34,23 @@ export default function Challans() {
   };
   return (
     <>
-      <div className="seg" style={{ marginBottom: 14 }} role="tablist" aria-label="Challan view">
+      <div className="seg" style={{ marginBottom: 14 }} role="tablist" aria-label="Compliance view">
         <button className={view === 'month' ? 'on in' : ''} onClick={() => setView('month')}>All companies · one month</button>
         <button className={view === 'company' ? 'on in' : ''} onClick={() => setView('company')}>One company · 12 months</button>
       </div>
       {!isAdmin && <div className="note" style={{ marginBottom: 12 }}>Changes you make here go to the owner for approval. A cell with an amber outline is waiting for approval.</div>}
-      {view === 'month' ? <ByMonth items={items} pend={pend} set={set} today={today} /> : <ByCompany items={items} pend={pend} set={set} today={today} />}
+      {view === 'month' ? <ByMonth items={items} pend={pend} set={set} today={today} params={params} /> : <ByCompany items={items} pend={pend} set={set} today={today} />}
     </>
   );
 }
 
-function ByMonth({ items, pend, set, today }) {
+function ByMonth({ items, pend, set, today, params = {} }) {
   const { companies, meta, opt, isAdmin, uname } = useApp();
-  const [month, setMonth] = useState(today.slice(0, 7)); const [cells, setCells] = useState({}); const [q, setQ] = useState(''); const [who, setWho] = useState(''); const [onlyPending, setOnly] = useState(false); const [fopen, setFopen] = useState(false);
+  const [month, setMonth] = useState(params.month || today.slice(0, 7)); const [cells, setCells] = useState({}); const [q, setQ] = useState(''); const [who, setWho] = useState(params.assignee || ''); const [onlyPending, setOnly] = useState(!!params.onlyPending); const [fopen, setFopen] = useState(false);
   useEffect(() => { api.get(`/challans?month=${month}`).then((r) => setCells(Object.fromEntries(r.map((x) => [`${x.companyId}|${x.item}`, x.status])))); }, [month]);
   const val = (c, i) => (`${c.id}|${month}|${i.code}` in pend ? pend[`${c.id}|${month}|${i.code}`] : cells[`${c.id}|${i.code}`]);
   const open = (c, i) => { const f = opt('challan_status', val(c, i))?.flag; return f !== 'done' && f !== 'na'; };
-  const rows = useMemo(() => companies.filter((c) => c.name && !['closed', 'na'].includes(opt('company_status', c.status)?.flag) && (!who || String(c.assignedTo) === who) && (!q || c.name.toLowerCase().includes(q.toLowerCase())) && (!onlyPending || items.some((i) => open(c, i)))), [companies, q, who, onlyPending, cells, pend]);
+  const rows = useMemo(() => companies.filter((c) => c.name && !['closed', 'na'].includes(opt('company_status', c.status)?.flag) && (!who || (who === '__none' ? !c.assignedTo : String(c.assignedTo) === who)) && (!q || c.name.toLowerCase().includes(q.toLowerCase())) && (!onlyPending || items.some((i) => open(c, i)))), [companies, q, who, onlyPending, cells, pend]);
   const pg = usePaged(rows, 30);
   return (
     <div className="panel">
@@ -60,7 +60,7 @@ function ByMonth({ items, pend, set, today }) {
         <FilterToggle open={fopen} onToggle={() => setFopen(!fopen)} count={(who ? 1 : 0) + (onlyPending ? 1 : 0)} onClear={() => { setWho(''); setOnly(false); }} />
       </div>
       {fopen && <div className="filters">
-        {isAdmin && <div><label className="label">Assigned to</label><select className="select" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Assigned to"><option value="">All staff</option>{meta.staff.filter((u) => u.role === 'employee').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>}
+        {isAdmin && <div><label className="label">Assigned to</label><select className="select" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Assigned to"><option value="">All staff</option><option value="__none">Unassigned</option>{meta.staff.filter((u) => u.role === 'employee').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>}
         <div><label className="label">Pending only</label><label className="row" style={{ gap: 8, minHeight: 40 }}><input type="checkbox" checked={onlyPending} onChange={(e) => setOnly(e.target.checked)} />Only companies with something pending</label></div>
       </div>}
       <div className="tablewrap" style={{ maxHeight: '66vh' }}>{rows.length ? <table className="t"><thead><tr><th>Company</th><th>Assigned to</th>{items.map((i) => <th key={i.code}>{i.label}</th>)}</tr></thead><tbody>
@@ -91,7 +91,7 @@ function ByCompany({ items, pend, set, today }) {
         {months.map((m) => <tr key={m} style={m === today.slice(0, 7) ? { background: 'var(--saffron-bg)' } : undefined}><td><b>{fmtMonth(m)}</b></td>
           {items.map((i) => <td key={i.code}><Cell value={val(m, i)} pending={`${cid}|${m}|${i.code}` in pend} label={`${byId.get(cid)?.name} ${fmtMonth(m)} ${i.label}`}
             onChange={(s) => set(cid, m, i.code, s, (v) => setCells((x) => ({ ...x, [`${m}|${i.code}`]: v })))} /></td>)}</tr>)}
-      </tbody></table></div> : <Empty title="Pick a company.">You will see its challans for all 12 months of the financial year.</Empty>}
+      </tbody></table></div> : <Empty title="Pick a company.">You will see its monthly returns &amp; receipts for all 12 months of the financial year.</Empty>}
     </div>
   );
 }

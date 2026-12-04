@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import { today, addDays, endOfMonth, applyWorkRules, delayDays, isPending, isActiveCompany, dscExpiringBy, bothInactive, makeLookups } from './rules.js';
+import { today, addDays, endOfMonth, applyWorkRules, delayDays, isPending, isActiveCompany, dscExpiringBy, bothInactive, stabilityDueBy, makeLookups } from './rules.js';
 import { dashboardGrid, SECTIONS } from './metrics.js';
 import * as store from './store.js';
 
@@ -60,7 +60,7 @@ function assignCompanies(actor, ids, to) {
 // ---------------------------------------------------------------------------------- change operations
 // op = { entity: 'company'|'task'|'claim'|'register'|'challan', action: 'create'|'update'|'set', id?, data }
 const COLL = { company: 'companies', task: 'tasks', claim: 'claims', register: 'register' };
-const WORK = { task: { work: 'compliance_work', status: 'task_status', noun: 'compliance job' }, claim: { work: 'claim_work', status: 'claim_status', noun: 'claim' } };
+const WORK = { task: { work: 'compliance_work', status: 'task_status', noun: 'KYC job' }, claim: { work: 'claim_work', status: 'claim_status', noun: 'claim' } };
 const findRec = (op) => db[COLL[op.entity]]?.find((x) => x.id === Number(op.id));
 const challanRow = (d) => db.challans.find((c) => c.companyId === Number(d.companyId) && c.month === d.month && c.item === d.item);
 
@@ -102,17 +102,29 @@ function describe(op) {
     default: return 'Change';
   }
 }
-function applyOp(op) {
+function applyOp(op, actorName = null) {
   const { entity, action, data } = op;
   if (entity === 'company') {
     if (action === 'create') {
       const fileNo = Number(data.fileNo) || db.companies.reduce((m, x) => Math.max(m, x.fileNo || 0), 0) + 1;
       if (db.companies.some((x) => x.fileNo === fileNo)) bad(`File no. ${fileNo} is already used by another company.`);
-      const c = { ...data, id: nextId(db.companies), fileNo }; db.companies.push(c); return c;
+      const c = { ...data, id: nextId(db.companies), fileNo };
+      if (c.hp && !c.hpHistory?.length) c.hpHistory = [{ date: today(), from: null, to: c.hp, by: actorName || 'System', at: now() }];
+      if (c.employees && !c.workerHistory?.length) c.workerHistory = [{ date: today(), from: null, to: c.employees, by: actorName || 'System', at: now() }];
+      db.companies.push(c); return c;
     }
     const c = findRec(op); if (!c) bad('This company no longer exists.', 404);
     const b = { ...data };
     if (b.fileNo !== undefined) { b.fileNo = Number(b.fileNo); if (!b.fileNo || db.companies.some((x) => x.fileNo === b.fileNo && x.id !== c.id)) bad(`File no. ${b.fileNo || ''} is empty or already used by another company.`); }
+    const norm = (v) => (v === '' || v === undefined ? null : v);
+    if (b.hp !== undefined && norm(b.hp) !== norm(c.hp)) {
+      const base = Array.isArray(b.hpHistory) ? b.hpHistory : (c.hpHistory || []);
+      b.hpHistory = [{ date: today(), from: norm(c.hp), to: norm(b.hp), by: actorName || 'Admin', at: now() }, ...base];
+    }
+    if (b.employees !== undefined && norm(b.employees) !== norm(c.employees)) {
+      const base = Array.isArray(b.workerHistory) ? b.workerHistory : (c.workerHistory || []);
+      b.workerHistory = [{ date: today(), from: norm(c.employees), to: norm(b.employees), by: actorName || 'Admin', at: now() }, ...base];
+    }
     return Object.assign(c, b, { id: c.id });
   }
   if (entity === 'task' || entity === 'claim') {
@@ -142,7 +154,7 @@ async function mutate(req, res, op) {
   const u = req.user; const summary = describe(op); const changes = diff(op); const cid = companyIdOf(op);
   if (u.role === 'admin') {
     const before = op.entity === 'company' && op.action === 'update' ? findRec(op)?.assignedTo ?? null : null;
-    const out = applyOp(op);
+    const out = applyOp(op, u.name);
     if (op.entity === 'company' && op.action === 'update' && op.data.assignedTo !== undefined && (out.assignedTo ?? null) !== before) {
       if (out.assignedTo && out.assignedTo !== u.id) notify(out.assignedTo, { type: 'assigned', title: '1 company was assigned to you', body: cname(out.id), link: { page: 'companies', params: {} } });
       if (before && before !== out.assignedTo) notify(before, { type: 'unassigned', title: '1 company was taken off your list', body: cname(out.id), link: { page: 'companies', params: {} } });
@@ -173,7 +185,8 @@ async function decide(admin, id, action, note) {
   const r = db.requests.find((x) => x.id === Number(id));
   if (!r || r.status !== 'pending') bad('This request is no longer waiting for approval.');
   if (action === 'approve') {
-    const out = applyOp({ entity: r.entity, action: r.action, id: r.entityId, data: r.data }); // throws (and leaves it pending) if it cannot be applied
+    const actor = r.createdBy === admin.id ? admin.name : `${uname(r.createdBy)} (approved by ${admin.name})`;
+    const out = applyOp({ entity: r.entity, action: r.action, id: r.entityId, data: r.data }, actor); // throws (and leaves it pending) if it cannot be applied
     r.status = 'approved'; r.appliedId = out?.id ?? null;
   } else { r.status = 'rejected'; }
   r.decidedBy = admin.id; r.decidedAt = now(); r.note = note || null;
@@ -302,6 +315,7 @@ app.get('/api/dashboard', (req, res) => {
       overdueTasks: db.tasks.filter((x) => canSee(req.user, x.companyId) && isPending(db, x, 'task') && delayDays(x) > 0).length,
       overdueClaims: db.claims.filter((x) => canSee(req.user, x.companyId) && isPending(db, x, 'claim') && delayDays(x) > 0).length,
       pendingApprovals: reqs.filter((r) => r.status === 'pending').length,
+      stabilityDue: vis.filter((c) => stabilityDueBy(db, c, addDays(t, 90))).length,
     },
   });
 });
