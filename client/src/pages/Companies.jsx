@@ -15,20 +15,20 @@ const FILTER_FIELDS = [
 ];
 // every column the table can show (company name is always first)
 const COLS = [
-  ['fileNo', 'num'], ['assignedTo', 'staff'], ['status'], ['method'], ['site'], ['closingDate', 'date'], ['natureOfBusiness'],
+  ['fileNo', 'num'], ['status'], ['method'], ['site'], ['closingDate', 'date'], ['natureOfBusiness'],
   ['contactPerson'], ['contactNumber'], ['email'], ['companyAddress'], ['factoryAddress'],
   ['fileLocation'], ['dscToken'], ['letterStatus'], ['fileRemark'], ['instruction'],
   ['pf'], ['esic'], ['bonus'], ['pt'], ['shop'], ['minimumWages'], ['glwf'], ['glwfNumber'], ['factory'], ['gratuityAct'], ['contractLabourAct'],
   ['authorityName'], ['designation'], ['authorityName2'], ['designation2'], ['authorityName3'], ['designation3'],
   ['pfNumber'], ['pfRegion'], ['pfCoverageDate', 'date'], ['pfEmail'], ['pfMobile'],
-  ['esign'], ['dsc'], ['dscValidOn', 'date'], ['form5'], ['specimenCard'], ['documents'], ['pfRemarks'],
+  ['esign'], ['dsc'], ['dscValidOn', 'date'], ['dscInDate', 'date'], ['dscOutDate', 'date'], ['form5'], ['specimenCard'], ['documents'], ['pfRemarks'],
   ['esicNumber'], ['esicRegion'], ['esicCoverageDate', 'date'], ['esicEmail'], ['esicMobile'],
   ['factoryLicenseNumber'], ['finNumber'], ['planApproval'], ['factoryValidFrom', 'date'], ['factoryExpireDate', 'date'],
   ['hp'], ['employees'], ['stabilityDate', 'date'], ['factoryEmail'], ['factoryMobile'],
   ['panNumber'], ['gstNumber'], ['msmeNumber'], ['shopLicenseNumber'], ['ptRcNumber'], ['ptEcNumber'],
 ];
-const DEFAULT_COLS = ['fileNo', 'assignedTo', 'status', 'method', 'pf', 'esic', 'esign', 'dsc', 'dscValidOn', 'contactPerson'];
-const STORE = 'trk.companyCols';
+const DEFAULT_COLS = ['fileNo', 'status', 'method', 'pf', 'esic', 'esign', 'dsc', 'dscValidOn', 'authorityName', 'contactPerson'];
+const STORE = 'trk.companyCols.v2';
 const TABS_DEF = {
   Basic: [
     ['fileNo', 'num'], ['name', 'text'], ['assignedTo', 'staff'], ['site', 'select'],
@@ -39,7 +39,7 @@ const TABS_DEF = {
   ],
   Registration: [
     ['pf', 'select'], ['esic', 'select'], ['bonus', 'select'], ['pt', 'select'], ['shop', 'select'],
-    ['minimumWages', 'select'], ['glwf', 'select'], ['glwfNumber', 'text'], ['factory', 'select'], ['gratuityAct', 'select'], ['contractLabourAct', 'select'],
+    ['minimumWages', 'select'], ['glwf', 'select'], ['factory', 'select'], ['gratuityAct', 'select'], ['contractLabourAct', 'select'],
   ],
   'Signing Authority': [
     ['authorityName', 'text'], ['designation', 'select'],
@@ -48,7 +48,7 @@ const TABS_DEF = {
   ],
   'PF Department': [
     ['pfNumber', 'text'], ['pfRegion', 'text'], ['pfCoverageDate', 'date'], ['pfEmail', 'text'], ['pfMobile', 'text'],
-    ['dsc', 'select'], ['dscValidOn', 'date'], ['esign', 'select'],
+    ['dsc', 'select'], ['dscValidOn', 'date'], ['dscInDate', 'date'], ['dscOutDate', 'date'], ['esign', 'select'],
     ['form5', 'select'], ['specimenCard', 'select'], ['documents', 'select'], ['pfRemarks', 'area'],
   ],
   'ESIC Department': [
@@ -62,7 +62,7 @@ const TABS_DEF = {
   ],
   Documents: [
     ['panNumber', 'text'], ['gstNumber', 'text'], ['msmeNumber', 'text'],
-    ['shopLicenseNumber', 'text'], ['ptRcNumber', 'text'], ['ptEcNumber', 'text'],
+    ['shopLicenseNumber', 'text'], ['ptRcNumber', 'text'], ['ptEcNumber', 'text'], ['glwfNumber', 'text'],
   ],
 };
 
@@ -111,7 +111,7 @@ export default function Companies({ params }) {
   const [open, setOpen] = useState(false); // filters start closed; the button shows how many are in use
   const pend = usePending('company'); const app = useApp();
   const [bulk, setBulk] = useState(!!params.assignTo); const [picked, setPicked] = useState(() => new Set()); const [target, setTarget] = useState(params.assignTo || ''); const [assigning, setAssigning] = useState(false); const [sel, setSel] = useState(null); const [adding, setAdding] = useState(false); const [dscIds, setDscIds] = useState({});
-  const [vis, setVis] = useState(() => { try { const v = JSON.parse(localStorage.getItem(STORE)); return Array.isArray(v) ? v : DEFAULT_COLS; } catch { return DEFAULT_COLS; } });
+  const [vis, setVis] = useState(() => { try { const v = JSON.parse(localStorage.getItem(STORE)); return Array.isArray(v) ? v.filter((k) => k !== 'assignedTo') : DEFAULT_COLS; } catch { return DEFAULT_COLS; } });
   const [pick, setPick] = useState(false);
   useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(vis)); } catch { /* ignore */ } }, [vis]);
   useEffect(() => { api.get('/dsc').then(setDscIds); }, []);
@@ -154,7 +154,7 @@ export default function Companies({ params }) {
   const nActive = Object.keys(f).filter((k) => f[k]).length;
   const setFilter = (k, v) => setF((x) => ({ ...x, [k]: v || undefined }));
   const shownCols = COLS.filter(([k]) => vis.includes(k));
-  const colLabel = (k) => help(k, DEF[k]).label;
+  const colLabel = (k) => (k === 'authorityName' ? 'Authority' : help(k, DEF[k]).label);
   const cell = (c, [k, type]) => {
     const v = c[k];
     if (LK[k]) return chip(LK[k], v);

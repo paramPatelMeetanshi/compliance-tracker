@@ -6,7 +6,7 @@ import { Pager, usePaged, Empty, CompanyPicker, Chip } from '../components/ui.js
 
 const PAY_ITEMS = new Set(['PF_CHALLAN', 'ESIC_CHALLAN', 'PF_RECEIPT', 'ESIC_RECEIPT']);
 
-export default function Reports() {
+export default function Reports({ params = {} }) {
   const { byId, chip, lab, opt, today, meta, isAdmin, uname } = useApp();
   const [period, setPeriod] = useState('month'); // 'month' | 'quarter' | 'half' | 'year'
   const [ref, setRef] = useState(today.slice(0, 7));
@@ -14,9 +14,9 @@ export default function Reports() {
   const [data, setData] = useState(null);
   const [detail, setDetail] = useState(null);
   const [q, setQ] = useState('');
-  const [who, setWho] = useState('');
+  const [who, setWho] = useState(params.assignee || '');
   const [status, setStatus] = useState('');
-  const [onlyPending, setOnlyPending] = useState(false);
+  const [onlyPending, setOnlyPending] = useState(!!params.onlyPending);
 
   useEffect(() => {
     setData(null);
@@ -61,10 +61,10 @@ export default function Reports() {
       return downloadCsv(`working-report-${c?.fileNo || selectedId}-${ref}.csv`, rows);
     }
     downloadCsv(`company-working-report-${period}-${ref}.csv`, [
-      ['Company', 'File No', 'Assigned to', 'Status', 'KYC Done', 'KYC Pending', 'Compliance OK', 'Compliance Pending', 'Payment/Receipt Pending', 'Return Pending', 'Claims Pending', 'Claims Submit', 'Claims Settle', 'eSign', 'DSC', 'Authority', 'DSC Valid', 'Form 5', 'Fees Pending (₹)'],
+      ['Company', 'File No', 'Status', 'KYC Done', 'KYC Pending', 'Compliance OK', 'Compliance Pending', 'Payment/Receipt Pending', 'Return Pending', 'Claims Pending', 'Claims Submit', 'Claims Settle', 'eSign', 'DSC', 'Authority', 'DSC Valid', 'Form 5', 'Fees Pending (₹)'],
       ...shown.map((r) => {
         const c = byId.get(r.companyId);
-        return [c?.name, c?.fileNo, uname(c?.assignedTo), lab('company_status', c?.status), r.kycDone, r.kycPending, r.compOk, r.compPending, r.compPaymentPending, r.compReturnPending, r.claimsPending, r.claimsSubmit, r.claimsSettle, lab('signature_status', r.esign), lab('signature_status', r.dsc), r.authorityName || '', fmt(r.dscValidOn), lab('document_status', r.form5), r.feesPendingAmt];
+        return [c?.name, c?.fileNo, lab('company_status', c?.status), r.kycDone, r.kycPending, r.compOk, r.compPending, r.compPaymentPending, r.compReturnPending, r.claimsPending, r.claimsSubmit, r.claimsSettle, lab('signature_status', r.esign), lab('signature_status', r.dsc), r.authorityName || '', fmt(r.dscValidOn), lab('document_status', r.form5), r.feesPendingAmt];
       }),
     ]);
   };
@@ -121,7 +121,7 @@ export default function Reports() {
                   <table className="t">
                     <thead>
                       <tr>
-                        <th>Company</th><th>Assigned to</th><th>KYC (Done / Pend)</th><th>Compliance (OK / Pend)</th>
+                        <th>Company</th><th>KYC (Done / Pend)</th><th>Compliance (OK / Pend)</th>
                         <th>Claims (Pend / Sub / Set)</th><th>Reg. / Lic.</th><th>DSC &amp; eSign</th><th>Form 5</th><th>Fees Pending</th>
                       </tr>
                     </thead>
@@ -131,7 +131,6 @@ export default function Reports() {
                         return (
                           <tr key={r.companyId} className="click" onClick={() => setSelectedId(r.companyId)}>
                             <td><b>{c?.name}</b><div className="muted" style={{ fontSize: '.78rem' }}>File #{c?.fileNo}</div></td>
-                            <td>{c?.assignedTo ? uname(c.assignedTo) : '—'}</td>
                             <td className="num">
                               <span className="chip chip-green">{r.kycDone}</span>{' '}
                               {r.kycPending > 0 ? <span className="chip chip-amber">{r.kycPending}</span> : <span className="muted">0</span>}

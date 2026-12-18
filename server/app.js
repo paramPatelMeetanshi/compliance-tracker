@@ -158,7 +158,19 @@ function applyOp(op, actorName = null) {
     const { updateCompany, ...b } = data;
     const r = { id: nextId(db.register), date: today(), ...b, companyId: b.companyId ? Number(b.companyId) : null, price: b.price === '' || b.price == null ? null : Number(b.price) };
     db.register.unshift(r);
-    if (updateCompany && r.companyId) { const c = company(r.companyId); const where = r.direction === 'INWARD' ? 'IN' : 'OUT'; if (/DSC/i.test(r.details || '')) c.dscToken = where; else c.fileLocation = where; }
+    if (updateCompany && r.companyId) {
+      const c = company(r.companyId);
+      if (c) {
+        const where = r.direction === 'INWARD' ? 'IN' : 'OUT';
+        if (/DSC/i.test(r.details || '')) {
+          c.dscToken = where;
+          if (where === 'IN') c.dscInDate = r.date || today();
+          else c.dscOutDate = r.date || today();
+        } else {
+          c.fileLocation = where;
+        }
+      }
+    }
     return r;
   }
   if (entity === 'challan') {
@@ -340,15 +352,31 @@ app.put('/api/challans', h((req, res) => {
 
 // ---------------------------------------------------------------------------------- dashboard / report
 app.get('/api/dashboard', (req, res) => {
-  const vis = visibleCompanies(req.user); const t = today(), eom = endOfMonth(t), soon = addDays(t, 7), curYear = t.slice(0, 4);
   const { flag } = makeLookups(db);
+  const t = today(), eom = endOfMonth(t), soon = addDays(t, 7), curYear = t.slice(0, 4);
+  const staffParam = req.user.role === 'admin' && req.query.staff ? String(req.query.staff) : '';
+  const matchStaff = (id) => {
+    if (!staffParam || staffParam === 'total') return true;
+    if (staffParam === 'none') return !id || id === 'none';
+    return String(id) === staffParam;
+  };
+  const vis = visibleCompanies(req.user).filter((c) => matchStaff(c.assignedTo));
+  const visIds = new Set(vis.map((c) => c.id));
   const groups = (req.user.role === 'admin' ? db.users.filter((u) => u.role === 'employee' && u.active) : [req.user]).map(({ id, name }) => ({ id, name }));
-  const reqs = req.user.role === 'admin' ? db.requests : db.requests.filter((r) => r.createdBy === req.user.id);
+  const reqs = (req.user.role === 'admin' ? db.requests : db.requests.filter((r) => r.createdBy === req.user.id))
+    .filter((r) => matchStaff(r.createdBy));
 
   const isUpcoming = (x) => !!x.due && x.due >= t && x.due <= soon;
-  const openTasks = db.tasks.filter((x) => canSee(req.user, x.companyId) && isPending(db, x, 'task'));
-  const openClaims = db.claims.filter((x) => canSee(req.user, x.companyId) && isPending(db, x, 'claim'));
-  const openNotes = (db.notes || []).filter((x) => canSeeNote(req.user, x) && isNotePending(x));
+  const openTasks = db.tasks.filter((x) => visIds.has(x.companyId) && isPending(db, x, 'task'));
+  const openClaims = db.claims.filter((x) => visIds.has(x.companyId) && isPending(db, x, 'claim'));
+  const allNotes = (db.notes || []).filter((x) => canSeeNote(req.user, x) && matchStaff(x.companyId ? company(x.companyId)?.assignedTo : x.createdBy));
+  const openNotes = allNotes.filter(isNotePending);
+  const notesPendingOnly = openNotes.filter((x) => x.status === 'PENDING').length;
+  const notesInProgress = openNotes.filter((x) => x.status === 'IN_PROGRESS').length;
+  const notesDone = allNotes.filter((x) => !isNotePending(x)).length;
+  const notesByType = (db.lookups.note_type?.options || []).filter((o) => o.active).map((o) => ({
+    code: o.code, label: o.label, count: openNotes.filter((x) => x.type === o.code).length,
+  }));
 
   const staffCols = [...groups, ...(req.user.role === 'admin' ? [{ id: 'none', name: 'Unassigned' }] : [])];
   const staffOf = (x) => (x.companyId ? company(x.companyId)?.assignedTo : x.createdBy) || 'none';
@@ -378,16 +406,38 @@ app.get('/api/dashboard', (req, res) => {
   const upcomingClaims = openClaims.filter(isUpcoming).length;
   const upcomingNotes = openNotes.filter(isUpcoming).length;
 
+  let feesPendingCount = 0, feesPendingCompanies = 0, feesPendingAmt = 0;
+  for (const c of vis) {
+    const pf = (Array.isArray(c.fees) ? c.fees : []).filter((f) => (f.status || 'Pending') === 'Pending');
+    if (pf.length) {
+      feesPendingCompanies++;
+      feesPendingCount += pf.length;
+      feesPendingAmt += pf.reduce((s, f) => s + (Number(f.revisionAmt || f.fees) || 0), 0);
+    }
+  }
+
   res.json({
     groups, showUnassigned: req.user.role === 'admin', rows: dashboardGrid(db, vis.map((c) => c.id)),
     overdueByStaff: bucketByStaff((x) => delayDays(x) > 0),
     upcomingByStaff: bucketByStaff(isUpcoming),
+    notesSummary: {
+      total: allNotes.length,
+      open: openNotes.length,
+      pending: notesPendingOnly,
+      inProgress: notesInProgress,
+      overdue: overdueNotes,
+      done: notesDone,
+      byType: notesByType,
+    },
     alerts: {
       dscThisMonth: vis.filter((c) => dscExpiringBy(db, c, eom)).length,
       bothInactive: vis.filter((c) => bothInactive(db, c)).length,
       overdueTasks, overdueClaims, overdueNotes, overdueTotal: overdueTasks + overdueClaims + overdueNotes,
       upcomingTasks, upcomingClaims, upcomingNotes, upcomingTotal: upcomingTasks + upcomingClaims + upcomingNotes,
       pendingApprovals: reqs.filter((r) => r.status === 'pending').length,
+      pendingNotes: openNotes.length,
+      notesPendingOnly, notesInProgress,
+      feesPendingCount, feesPendingCompanies, feesPendingAmt,
       stabilityDue: vis.filter((c) => stabilityDueBy(db, c, addDays(t, 90))).length,
       regPendingCount: vis.filter((c) => pendingRegistrations(db, c).length > 0).length,
       factoryRenewalThisYear,
@@ -397,6 +447,10 @@ app.get('/api/dashboard', (req, res) => {
   });
 });
 function periodRange(period, ref) {
+  if (period === 'day') {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(ref || '') ? ref : today();
+    return { months: [day.slice(0, 7)], startDate: day, endDate: day };
+  }
   const ym = /^\d{4}-\d{2}$/.test(ref || '') ? ref : today().slice(0, 7);
   const y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
   const pad = (n) => String(n).padStart(2, '0');
@@ -489,6 +543,111 @@ app.get('/api/report/working', (req, res) => {
       return summary;
     });
   res.json({ period, months, startDate, endDate, rows });
+});
+
+app.get('/api/report/staff-working', (req, res) => {
+  const period = ['day', 'month', 'quarter', 'half', 'year'].includes(req.query.period) ? req.query.period : 'day';
+  const { months, startDate, endDate } = periodRange(period, req.query.ref);
+  const monthSet = new Set(months);
+  const { flag } = makeLookups(db);
+  const inRange = (x) => {
+    if (period === 'day') return x.date === startDate || x.done === startDate || x.due === startDate;
+    const dt = x.date || x.due || '';
+    return dt >= startDate && dt <= endDate;
+  };
+  const inAuditRange = (a) => { const d = (a.at || '').slice(0, 10); return d >= startDate && d <= endDate; };
+  const isPayItem = (code) => ['PF_CHALLAN', 'ESIC_CHALLAN', 'PF_RECEIPT', 'ESIC_RECEIPT'].includes(code);
+  const isClaimReportRow = (x) => flag('claim_status', x.status) === 'pending' || x.work === 'SUBMIT' || x.work === 'SETTLE' || x.status === 'SETTLE' || x.status === 'SETTLED_BY_MEMBER';
+
+  const activeNamed = visibleCompanies(req.user).filter((c) => c.name && isActiveCompany(db, c));
+  const staffPool = req.user.role === 'admin'
+    ? db.users.filter((u) => u.role === 'employee' && u.active).map((u) => ({ id: u.id, name: u.name }))
+    : [{ id: req.user.id, name: req.user.name }];
+  if (req.user.role === 'admin' && activeNamed.some((c) => !c.assignedTo)) staffPool.push({ id: 'none', name: 'Unassigned' });
+
+  const summarizeStaff = (s) => {
+    const isMine = (uid) => (s.id === 'none' ? !uid : uid === s.id);
+    const comps = activeNamed.filter((c) => isMine(c.assignedTo));
+    const compIds = new Set(comps.map((c) => c.id));
+
+    const kycRows = db.tasks.filter((x) => compIds.has(x.companyId) && inRange(x));
+    const compRows = period === 'day' ? [] : db.challans.filter((x) => compIds.has(x.companyId) && monthSet.has(x.month));
+    const claimRows = db.claims.filter((x) => compIds.has(x.companyId) && inRange(x) && isClaimReportRow(x));
+    const noteRows = (db.notes || []).filter((x) => {
+      if (!canSeeNote(req.user, x) || !inRange(x)) return false;
+      const owner = x.companyId ? company(x.companyId)?.assignedTo : x.createdBy;
+      return isMine(owner);
+    });
+    const regRows = (db.register || []).filter((x) => x.date >= startDate && x.date <= endDate && isMine(x.companyId ? company(x.companyId)?.assignedTo : null));
+    const auditRows = (db.audit || []).filter((a) => {
+      if (a.kind !== 'change' || !inAuditRange(a)) return false;
+      if (s.id !== 'none' && a.userId === s.id) return true;
+      return !!(a.companyId && isMine(company(a.companyId)?.assignedTo));
+    });
+
+    const overdueCount =
+      db.tasks.filter((x) => compIds.has(x.companyId) && isPending(db, x, 'task') && delayDays(x) > 0).length +
+      db.claims.filter((x) => compIds.has(x.companyId) && isPending(db, x, 'claim') && delayDays(x) > 0).length +
+      (db.notes || []).filter((x) => canSeeNote(req.user, x) && isNotePending(x) && delayDays(x) > 0 && isMine(x.companyId ? company(x.companyId)?.assignedTo : x.createdBy)).length;
+
+    let dscIssues = 0, form5Pending = 0, regPendingCompanies = 0, feesPendingCount = 0, feesPendingAmt = 0;
+    const companyIssues = [];
+    for (const c of comps) {
+      const bothBad = bothInactive(db, c);
+      const f5Pend = flag('document_status', c.form5) === 'pending';
+      const regs = pendingRegistrations(db, c);
+      const pf = (Array.isArray(c.fees) ? c.fees : []).filter((f) => (f.status || 'Pending') === 'Pending');
+      const amt = pf.reduce((acc, f) => acc + (Number(f.revisionAmt || f.fees) || 0), 0);
+      if (bothBad) dscIssues++;
+      if (f5Pend) form5Pending++;
+      if (regs.length) regPendingCompanies++;
+      feesPendingCount += pf.length;
+      feesPendingAmt += amt;
+      if (bothBad || f5Pend || regs.length || pf.length) {
+        companyIssues.push({ companyId: c.id, bothInactive: bothBad, form5Pending: f5Pend, pendingRegs: regs, feesPendingCount: pf.length, feesPendingAmt: amt });
+      }
+    }
+
+    return {
+      staffId: s.id,
+      name: s.name,
+      companyCount: comps.length,
+      auditCount: auditRows.length,
+      regCount: regRows.length,
+      kycDone: kycRows.filter((x) => !isPending(db, x, 'task')).length,
+      kycPending: kycRows.filter((x) => isPending(db, x, 'task')).length,
+      compOk: compRows.filter((x) => flag('challan_status', x.status) === 'done').length,
+      compPending: compRows.filter((x) => flag('challan_status', x.status) === 'pending').length,
+      compPaymentPending: compRows.filter((x) => isPayItem(x.item) && flag('challan_status', x.status) === 'pending').length,
+      compReturnPending: compRows.filter((x) => !isPayItem(x.item) && flag('challan_status', x.status) === 'pending').length,
+      claimsPending: claimRows.filter((x) => flag('claim_status', x.status) === 'pending').length,
+      claimsSubmit: claimRows.filter((x) => x.work === 'SUBMIT').length,
+      claimsSettle: claimRows.filter((x) => x.work === 'SETTLE' || x.status === 'SETTLE' || x.status === 'SETTLED_BY_MEMBER').length,
+      notesDone: noteRows.filter((x) => !isNotePending(x)).length,
+      notesPending: noteRows.filter(isNotePending).length,
+      overdueCount,
+      dscIssues,
+      form5Pending,
+      regPendingCompanies,
+      feesPendingCount,
+      feesPendingAmt,
+      auditRows, regRows, kycRows, compRows, claimRows, noteRows, companyIssues,
+    };
+  };
+
+  if (req.query.staffId) {
+    const sid = req.query.staffId === 'none' ? 'none' : Number(req.query.staffId);
+    if (req.user.role !== 'admin' && sid !== req.user.id) bad('You do not have access to this staff report.', 403);
+    const target = staffPool.find((u) => u.id === sid);
+    if (!target) bad('Staff member not found.', 404);
+    return res.json({ period, months, startDate, endDate, staff: staffPool, detail: summarizeStaff(target) });
+  }
+
+  const rows = staffPool.map((s) => {
+    const { auditRows, regRows, kycRows, compRows, claimRows, noteRows, companyIssues, ...summary } = summarizeStaff(s);
+    return summary;
+  });
+  res.json({ period, months, startDate, endDate, staff: staffPool, rows });
 });
 
 app.get('/api/report/company-wise', (req, res) => {

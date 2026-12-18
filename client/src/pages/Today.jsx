@@ -123,16 +123,14 @@ export default function Today() {
         {rows.length ? (
           <table className="t">
             <thead>
-              <tr><th>Type</th><th>Staff</th><th>Company</th><th>Work</th><th>Due</th><th>Status</th><th /></tr>
+              <tr><th>Type</th><th>Company</th><th>Work</th><th>Due</th><th>Status</th><th /></tr>
             </thead>
             <tbody>
               {rows.slice(0, 60).map((x) => {
-                const ownerId = ownerOf(x);
                 const pend = (x.kind === 'tasks' ? pt : x.kind === 'claims' ? pc : pn).byId.get(x.id);
                 return (
                   <tr key={x.kind + x.id}>
                     <td>{x.type}</td>
-                    <td>{ownerId === 'none' ? <span className="muted">Unassigned</span> : uname(ownerId)}</td>
                     <td><b>{x.companyId ? cname(x.companyId) : (x.companyName || 'General')}</b></td>
                     <td>{chip(x.lk, x.work)}</td>
                     <td className="num">{fmt(x.due)}</td>

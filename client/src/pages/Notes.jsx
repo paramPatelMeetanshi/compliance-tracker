@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Download, Check } from 'lucide-react';
+import { Plus, Search, Download, Check, Pencil } from 'lucide-react';
 import { api } from '../api.js';
 import { useApp, fmt, downloadCsv, plural } from '../ctx.js';
 import { Tabs, Modal, Field, LookupSelect, CompanyPicker, Pager, usePaged, Empty, FilterToggle } from '../components/ui.jsx';
@@ -18,22 +18,12 @@ export default function Notes({ params = {} }) {
   const [q, setQ] = useState('');
   const [fopen, setFopen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(null);
 
   const load = () => api.get('/notes').then(setRows);
   useEffect(() => { load(); }, []);
 
   const whoLabel = (r) => (r.companyId ? cname(r.companyId) : r.companyName || 'General');
-  const staffOf = (r) => {
-    const uid = r.companyId ? byId.get(r.companyId)?.assignedTo : r.createdBy;
-    return uid ? uname(uid) : '—';
-  };
-
-  const base = useMemo(() => (rows || []).filter((r) =>
-    (!type || r.type === type) &&
-    (!kind || (kind === 'existing' ? !!r.companyId : !r.companyId)) &&
-    (!tg || (tg === '__none' ? !(r.companyId ? byId.get(r.companyId)?.assignedTo : r.createdBy) : String(r.companyId ? byId.get(r.companyId)?.assignedTo : r.createdBy) === tg)) &&
-    (!q || (whoLabel(r) + ' ' + (r.details || '') + ' ' + (r.contactNumber || '')).toLowerCase().includes(q.toLowerCase()))
-  ), [rows, type, kind, tg, q, byId]);
 
   const T = {
     pending: (r) => r.pending,
@@ -41,6 +31,14 @@ export default function Notes({ params = {} }) {
     done: (r) => !r.pending,
     all: () => true,
   };
+  const scopedNoType = useMemo(() => (rows || []).filter((r) =>
+    (!kind || (kind === 'existing' ? !!r.companyId : !r.companyId)) &&
+    (!tg || (tg === '__none' ? !(r.companyId ? byId.get(r.companyId)?.assignedTo : r.createdBy) : String(r.companyId ? byId.get(r.companyId)?.assignedTo : r.createdBy) === tg)) &&
+    (!q || (whoLabel(r) + ' ' + (r.details || '') + ' ' + (r.contactNumber || '')).toLowerCase().includes(q.toLowerCase()))
+  ), [rows, kind, tg, q, byId]);
+  const base = useMemo(() => scopedNoType.filter((r) => !type || r.type === type), [scopedNoType, type]);
+  const activeTypes = meta.lookups.note_type.options.filter((o) => o.active);
+  const cardSource = scopedNoType.filter(T[tab] || T.pending);
   const shown = base.filter(T[tab] || T.pending);
   const pg = usePaged(shown);
 
@@ -57,12 +55,32 @@ export default function Notes({ params = {} }) {
 
   return (
     <>
+      <div className="mini-cards" aria-label="Note category summary">
+        <button className={`mcard ${!type ? 'on' : ''}`} onClick={() => setType('')}>
+          <b className="num">{cardSource.length}</b>
+          <span>All {tab === 'all' ? '' : tab}</span>
+        </button>
+        {activeTypes.map((o) => (
+          <button key={o.code} className={`mcard ${type === o.code ? 'on' : ''}`} onClick={() => setType(type === o.code ? '' : o.code)}>
+            <b className="num">{cardSource.filter((r) => r.type === o.code).length}</b>
+            <span>{o.label}</span>
+          </button>
+        ))}
+      </div>
+
       <Tabs value={tab} onChange={setTab} tabs={[['pending', 'Pending'], ['overdue', 'Overdue'], ['done', 'Done'], ['all', 'All']].map(([k, label]) => ({ k, key: k, label, n: base.filter(T[k]).length }))} />
       <div className="panel">
         <div className="toolbar">
           <div className="search"><Search size={17} /><input className="input" placeholder="Search company, inquiry, phone or note" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search notes" /></div>
-          <FilterToggle open={fopen} onToggle={() => setFopen(!fopen)} count={(type ? 1 : 0) + (kind ? 1 : 0) + (tg ? 1 : 0)} onClear={() => { setType(''); setKind(''); setTg(''); }} />
-          <button className="btn" onClick={() => downloadCsv('notes-reminders.csv', [['Date', 'Category', 'Company / Inquiry', 'Phone', 'Staff', 'Details', 'Reminder', 'Status', 'Done'], ...shown.map((r) => [r.date, r.type, whoLabel(r), r.contactNumber || '', staffOf(r), r.details, r.due, r.status, r.done])])}>
+          {isAdmin && (
+            <select className="select" style={{ width: 170 }} value={tg} onChange={(e) => setTg(e.target.value)} aria-label="Filter by staff">
+              <option value="">All staff</option>
+              <option value="__none">Unassigned</option>
+              {meta.staff.map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+            </select>
+          )}
+          <FilterToggle open={fopen} onToggle={() => setFopen(!fopen)} count={(type ? 1 : 0) + (kind ? 1 : 0)} onClear={() => { setType(''); setKind(''); }} />
+          <button className="btn" onClick={() => downloadCsv('notes-reminders.csv', [['Date', 'Category', 'Company / Inquiry', 'Phone', 'Details', 'Reminder', 'Status', 'Done'], ...shown.map((r) => [r.date, r.type, whoLabel(r), r.contactNumber || '', r.details, r.due, r.status, r.done])])}>
             <Download size={16} />Export Excel
           </button>
           <button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />Add note</button>
@@ -83,21 +101,13 @@ export default function Notes({ params = {} }) {
                 <option value="new">New company / inquiry</option>
               </select>
             </div>
-            {isAdmin && (
-              <div><label className="label">Staff</label>
-                <select className="select" value={tg} onChange={(e) => setTg(e.target.value)}>
-                  <option value="">All staff</option>
-                  {meta.staff.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                </select>
-              </div>
-            )}
           </div>
         )}
 
         <div className="tablewrap">
           {shown.length || newRows.length ? (
             <table className="t">
-              <thead><tr><th>Date</th><th>Category</th><th>Company / Inquiry</th><th>Staff</th><th>Details</th><th>Reminder</th><th>Status</th><th>Done</th><th>Late</th><th /></tr></thead>
+              <thead><tr><th>Date</th><th>Category</th><th>Company / Inquiry</th><th>Details</th><th>Reminder</th><th>Status</th><th>Done</th><th>Late</th><th /></tr></thead>
               <tbody>
                 {newRows.map((p) => {
                   const d = p.data;
@@ -106,7 +116,6 @@ export default function Notes({ params = {} }) {
                       <td className="num">{fmt(d.date || p.createdAt.slice(0, 10))}</td>
                       <td>{chip('note_type', d.type)}</td>
                       <td><b>{d.companyId ? cname(d.companyId) : d.companyName || 'General'}</b>{!d.companyId && <div className="muted" style={{ fontSize: '.8rem' }}>New inquiry{d.contactNumber ? ` · ${d.contactNumber}` : ''}</div>}</td>
-                      <td>{uname(p.createdBy)}</td>
                       <td>{d.details || '—'}</td>
                       <td className="num">{fmt(d.due)}</td>
                       <td><div className="pendnote"><span className="chip chip-amber">New · sent for approval</span><small>{isAdmin ? `Sent by ${uname(p.createdBy)}` : 'Not added until the owner approves'}</small></div></td>
@@ -122,7 +131,6 @@ export default function Notes({ params = {} }) {
                       <b>{whoLabel(r)}</b>
                       {!r.companyId && <div className="muted" style={{ fontSize: '.8rem' }}>New inquiry{r.contactNumber ? ` · ${r.contactNumber}` : ''}</div>}
                     </td>
-                    <td>{staffOf(r)}</td>
                     <td style={{ maxWidth: 320 }}>{r.details || '—'}</td>
                     <td className="num">{fmt(r.due)}</td>
                     <td>
@@ -136,7 +144,12 @@ export default function Notes({ params = {} }) {
                     </td>
                     <td className="num">{fmt(r.done)}</td>
                     <td>{r.delay > 0 ? <span className="chip chip-red num">{plural(r.delay, 'day')}</span> : <span className="muted">—</span>}</td>
-                    <td>{r.pending && (pend.byId.get(r.id) ? <span className="muted" style={{ fontSize: '.85rem' }}>Waiting for owner</span> : <button className="btn sm" onClick={() => markDone(r)}><Check size={14} />Mark done</button>)}</td>
+                    <td>
+                      <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                        <button className="btn sm ghost" onClick={() => setEditing(r)} aria-label="Edit"><Pencil size={14} />Edit</button>
+                        {r.pending && (pend.byId.get(r.id) ? <span className="muted" style={{ fontSize: '.85rem' }}>Waiting for owner</span> : <button className="btn sm" onClick={() => markDone(r)}><Check size={14} />Mark done</button>)}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -145,15 +158,17 @@ export default function Notes({ params = {} }) {
         </div>
         <Pager p={pg} />
       </div>
-      {adding && <AddNote onClose={() => setAdding(false)} onSaved={(res) => { setAdding(false); saved(res, 'Note saved.'); load(); pend.reload(); }} />}
+      {adding && <NoteModal onClose={() => setAdding(false)} onSaved={(res) => { setAdding(false); saved(res, 'Note saved.'); load(); pend.reload(); }} />}
+      {editing && <NoteModal initial={editing} onClose={() => setEditing(null)} onSaved={(res) => { setEditing(null); saved(res, 'Note updated.'); load(); pend.reload(); }} />}
     </>
   );
 }
 
-function AddNote({ onClose, onSaved }) {
+function NoteModal({ initial, onClose, onSaved }) {
   const { today, notify, isAdmin } = useApp();
-  const [mode, setMode] = useState('existing'); // 'existing' | 'new'
-  const [d, setD] = useState({ date: today, type: 'MISC_CALL', status: 'PENDING', companyId: null, companyName: '', contactNumber: '', details: '', due: '' });
+  const isEdit = !!initial;
+  const [mode, setMode] = useState(initial ? (initial.companyId ? 'existing' : 'new') : 'existing'); // 'existing' | 'new'
+  const [d, setD] = useState(initial ? { ...initial, due: initial.due || '', companyName: initial.companyName || '', contactNumber: initial.contactNumber || '' } : { date: today, type: 'MISC_CALL', status: 'PENDING', companyId: null, companyName: '', contactNumber: '', details: '', due: '' });
   const set = (k) => (v) => setD((x) => ({ ...x, [k]: v }));
   const inp = (k) => (e) => set(k)(e.target.value);
 
@@ -173,19 +188,23 @@ function AddNote({ onClose, onSaved }) {
     if (!d.details.trim()) return notify('Enter note details.', true);
     try {
       const payload = {
-        ...d,
+        date: d.date,
+        type: d.type,
+        status: d.status,
+        details: d.details,
         companyId: mode === 'existing' ? d.companyId : null,
         companyName: mode === 'new' ? d.companyName.trim() : null,
         contactNumber: mode === 'new' ? (d.contactNumber.trim() || null) : null,
         due: d.due || null,
       };
-      const res = await api.post('/notes', payload);
+      const res = isEdit ? await api.patch(`/notes/${initial.id}`, payload) : await api.post('/notes', payload);
       onSaved(res);
     } catch (e) { notify(e.message, true); }
   };
 
   return (
-    <Modal title="Add note / reminder" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" onClick={save}>{isAdmin ? 'Save note' : 'Send for approval'}</button></>}>
+    <Modal title={isEdit ? 'Edit note / reminder' : 'Add note / reminder'} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" onClick={save}>{isAdmin ? (isEdit ? 'Save changes' : 'Save note') : 'Send for approval'}</button></>}>
+      {!isAdmin && isEdit && <div className="note" style={{ marginBottom: 12 }}>Your changes are sent to the owner. They take effect once approved.</div>}
       <div className="seg" style={{ marginBottom: 14 }} role="tablist" aria-label="Company type">
         <button type="button" className={mode === 'existing' ? 'on in' : ''} onClick={() => switchMode('existing')}>Existing company</button>
         <button type="button" className={mode === 'new' ? 'on out' : ''} onClick={() => switchMode('new')}>New company / inquiry</button>

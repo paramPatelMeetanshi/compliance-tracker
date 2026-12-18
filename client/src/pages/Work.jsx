@@ -12,7 +12,7 @@ const CFG = {
 };
 
 export default function Work({ kind, params }) {
-  const cfg = CFG[kind]; const app = useApp(); const { chip, cname, byId, meta, notify, saved, isAdmin, uname } = app;
+  const cfg = CFG[kind]; const app = useApp(); const { chip, lab, cname, byId, meta, notify, saved, isAdmin, uname } = app;
   const pend = usePending(cfg.entity); const [fopen, setFopen] = useState(false);
   const [rows, setRows] = useState(null); const [tab, setTab] = useState(params.tab || 'pending'); const [work, setWork] = useState(params.work || ''); const [tg, setTg] = useState(params.assignee || ''); const [q, setQ] = useState(''); const [adding, setAdding] = useState(false); const [editing, setEditing] = useState(null);
   const load = () => api.get(`/${kind}`).then(setRows);
@@ -23,16 +23,10 @@ export default function Work({ kind, params }) {
   const shown = base.filter(T[tab] || T.pending); const pg = usePaged(shown);
   const activeTypes = meta.lookups[cfg.workKey].options.filter((o) => o.active);
   const cardSource = scopedNoWork.filter(T[tab] || T.pending);
-  const cardTypes = useMemo(() => {
-    const withCount = activeTypes.map((o) => ({ o, n: cardSource.filter((r) => r.work === o.code).length }));
-    if (kind !== 'claims') return withCount;
-    const top = withCount.filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 5);
-    if (work && !top.some((x) => x.o.code === work)) {
-      const sel = withCount.find((x) => x.o.code === work);
-      if (sel) top.push(sel);
-    }
-    return top;
-  }, [activeTypes, cardSource, kind, work]);
+  const cardTypes = useMemo(
+    () => activeTypes.map((o) => ({ o, n: cardSource.filter((r) => r.work === o.code).length })),
+    [activeTypes, cardSource],
+  );
   if (!rows) return <div className="muted">Loading…</div>;
   const newRows = tab === 'pending' || tab === 'all' ? pend.creates : []; // entries you sent that do not exist until approved
   const markDone = async (r) => { try { const res = await api.patch(`/${kind}/${r.id}`, { status: cfg.doneCode }); saved(res, 'Marked done.'); load(); pend.reload(); } catch (e) { notify(e.message, true); } };
@@ -55,20 +49,26 @@ export default function Work({ kind, params }) {
       <div className="panel">
         <div className="toolbar">
           <div className="search"><Search size={17} /><input className="input" placeholder="Search company or employee" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" /></div>
-          <FilterToggle open={fopen} onToggle={() => setFopen(!fopen)} count={(work ? 1 : 0) + (tg ? 1 : 0)} onClear={() => { setWork(''); setTg(''); }} />
+          {isAdmin && (
+            <select className="select" style={{ width: 170 }} value={tg} onChange={(e) => setTg(e.target.value)} aria-label="Filter by staff">
+              <option value="">All staff</option>
+              <option value="__none">Unassigned</option>
+              {meta.staff.filter((u) => u.role === 'employee').map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+            </select>
+          )}
+          <FilterToggle open={fopen} onToggle={() => setFopen(!fopen)} count={work ? 1 : 0} onClear={() => setWork('')} />
           <button className="btn" onClick={() => downloadCsv(`${kind}.csv`, kind === 'claims'
-            ? [['Date', 'Company', 'Assigned to', 'Work', 'Claim type', 'Employee', 'PF No.', 'UAN', 'PPO / Scheme Cert.', 'Remarks', 'Due', 'Status', 'Done', 'Delay'], ...shown.map((r) => [r.date, cname(r.companyId), uname(byId.get(r.companyId)?.assignedTo), r.work, r.claimType || '', r.employee, r.pf || '', r.uan || '', r.ppoNumber || '', r.remarks || '', r.due, r.status, r.done, r.delay])]
-            : [['Date', 'Company', 'Assigned to', 'Work', 'Details', 'Remarks', 'Due', 'Status', 'Done', 'Delay'], ...shown.map((r) => [r.date, cname(r.companyId), uname(byId.get(r.companyId)?.assignedTo), r.work, r.details, r.remarks || '', r.due, r.status, r.done, r.delay])])}><Download size={16} />Export Excel</button>
+            ? [['Date', 'Company', 'Claim type', 'Employee', 'PF No.', 'UAN', 'PPO / Scheme Cert.', 'Remarks', 'Due', 'Status', 'Done', 'Delay'], ...shown.map((r) => [r.date, cname(r.companyId), r.claimType || '', r.employee, r.pf || '', r.uan || '', r.ppoNumber || '', r.remarks || '', r.due, `${lab(cfg.workKey, r.work)}${!r.pending ? ` (${lab(cfg.statusKey, r.status)})` : ''}`, r.done, r.delay])]
+            : [['Date', 'Company', 'Work', 'Details', 'Remarks', 'Due', 'Status', 'Done', 'Delay'], ...shown.map((r) => [r.date, cname(r.companyId), r.work, r.details, r.remarks || '', r.due, r.status, r.done, r.delay])])}><Download size={16} />Export Excel</button>
           <button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />{cfg.add}</button>
         </div>
         {fopen && <div className="filters">
-          <div><label className="label">Work type</label><select className="select" value={work} onChange={(e) => setWork(e.target.value)} aria-label="Work type"><option value="">All work types</option>{activeTypes.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</select></div>
-          {isAdmin && <div><label className="label">Assigned to</label><select className="select" value={tg} onChange={(e) => setTg(e.target.value)} aria-label="Assigned to"><option value="">All staff</option><option value="__none">Unassigned</option>{meta.staff.filter((u) => u.role === 'employee').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>}
+          <div><label className="label">{kind === 'claims' ? 'Status' : 'Work type'}</label><select className="select" value={work} onChange={(e) => setWork(e.target.value)} aria-label={kind === 'claims' ? 'Status' : 'Work type'}><option value="">{kind === 'claims' ? 'All statuses' : 'All work types'}</option>{activeTypes.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</select></div>
         </div>}
-        <div className="tablewrap">{shown.length || newRows.length ? <table className="t"><thead><tr><th>Date</th><th>Company</th><th>Assigned to</th><th>Work</th>{kind === 'claims' && <th>Claim type</th>}<th>{kind === 'claims' ? 'Employee' : 'Details'}</th>{kind === 'claims' && <><th>PF No.</th><th>UAN</th></>}<th>Due</th><th>Status</th><th>Done</th><th>Late</th><th /></tr></thead><tbody>
-          {newRows.map((p) => { const d = p.data; return <tr key={`n${p.id}`} className="pendrow"><td className="num">{fmt(d.date || p.createdAt.slice(0, 10))}</td><td><b>{cname(d.companyId)}</b></td><td>{byId.get(d.companyId)?.assignedTo ? uname(byId.get(d.companyId).assignedTo) : '—'}</td><td>{chip(cfg.workKey, d.work)}</td>{kind === 'claims' && <td>{d.claimType || '—'}</td>}<td>{d.details || d.employee || '—'}</td>{kind === 'claims' && <><td className="num">{d.pf || '—'}</td><td className="num">{d.uan || '—'}</td></>}<td className="num">{fmt(d.due)}</td><td><div className="pendnote"><span className="chip chip-amber">New · sent for approval</span><small>{isAdmin ? `Sent by ${uname(p.createdBy)}` : 'Not added until the owner approves'}</small></div></td><td>—</td><td>—</td><td /></tr>; })}
-          {pg.slice.map((r) => <tr key={r.id} className={pend.byId.get(r.id) ? 'pendrow' : ''}><td className="num">{fmt(r.date)}</td><td><b>{cname(r.companyId)}</b></td><td>{byId.get(r.companyId)?.assignedTo ? uname(byId.get(r.companyId).assignedTo) : '—'}</td><td>{chip(cfg.workKey, r.work)}</td>{kind === 'claims' && <td>{r.claimType || '—'}</td>}<td>{r.details || r.employee || '—'}{r.remarks && <div className="muted" style={{ fontSize: '.78rem' }}>{r.remarks}</div>}</td>{kind === 'claims' && <><td className="num">{r.pf || '—'}</td><td className="num">{r.uan || '—'}</td></>}
-            <td className="num">{fmt(r.due)}</td><td>{chip(cfg.statusKey, r.status)}{pend.byId.get(r.id) && <div className="pendnote"><span className="chip chip-amber">Sent for approval</span><small>{changeText(app, cfg.entity, pend.byId.get(r.id).changes)}{isAdmin ? ` · by ${uname(pend.byId.get(r.id).createdBy)}` : ''}</small></div>}</td><td className="num">{fmt(r.done)}</td><td>{r.delay > 0 ? <span className="chip chip-red num">{plural(r.delay, 'day')}</span> : <span className="muted">—</span>}</td>
+        <div className="tablewrap">{shown.length || newRows.length ? <table className="t"><thead><tr><th>Date</th><th>Company</th>{kind !== 'claims' && <th>Work</th>}{kind === 'claims' && <th>Claim type</th>}<th>{kind === 'claims' ? 'Employee' : 'Details'}</th>{kind === 'claims' && <><th>PF No.</th><th>UAN</th></>}<th>Due</th><th>Status</th><th>Done</th><th>Late</th><th /></tr></thead><tbody>
+          {newRows.map((p) => { const d = p.data; return <tr key={`n${p.id}`} className="pendrow"><td className="num">{fmt(d.date || p.createdAt.slice(0, 10))}</td><td><b>{cname(d.companyId)}</b></td>{kind !== 'claims' && <td>{chip(cfg.workKey, d.work)}</td>}{kind === 'claims' && <td>{d.claimType || '—'}</td>}<td>{d.details || d.employee || '—'}</td>{kind === 'claims' && <><td className="num">{d.pf || '—'}</td><td className="num">{d.uan || '—'}</td></>}<td className="num">{fmt(d.due)}</td><td>{kind === 'claims' && <div style={{ marginBottom: 4 }}>{chip(cfg.workKey, d.work)}</div>}<div className="pendnote"><span className="chip chip-amber">New · sent for approval</span><small>{isAdmin ? `Sent by ${uname(p.createdBy)}` : 'Not added until the owner approves'}</small></div></td><td>—</td><td>—</td><td /></tr>; })}
+          {pg.slice.map((r) => <tr key={r.id} className={pend.byId.get(r.id) ? 'pendrow' : ''}><td className="num">{fmt(r.date)}</td><td><b>{cname(r.companyId)}</b></td>{kind !== 'claims' && <td>{chip(cfg.workKey, r.work)}</td>}{kind === 'claims' && <td>{r.claimType || '—'}</td>}<td>{r.details || r.employee || '—'}{r.remarks && <div className="muted" style={{ fontSize: '.78rem' }}>{r.remarks}</div>}</td>{kind === 'claims' && <><td className="num">{r.pf || '—'}</td><td className="num">{r.uan || '—'}</td></>}
+            <td className="num">{fmt(r.due)}</td><td>{kind === 'claims' ? <>{chip(cfg.workKey, r.work)}{!r.pending && <> {chip(cfg.statusKey, r.status)}</>}</> : chip(cfg.statusKey, r.status)}{pend.byId.get(r.id) && <div className="pendnote"><span className="chip chip-amber">Sent for approval</span><small>{changeText(app, cfg.entity, pend.byId.get(r.id).changes)}{isAdmin ? ` · by ${uname(pend.byId.get(r.id).createdBy)}` : ''}</small></div>}</td><td className="num">{fmt(r.done)}</td><td>{r.delay > 0 ? <span className="chip chip-red num">{plural(r.delay, 'day')}</span> : <span className="muted">—</span>}</td>
             <td>
               <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
                 <button className="btn sm ghost" onClick={() => setEditing(r)} aria-label="Edit"><Pencil size={14} />Edit</button>
@@ -134,8 +134,10 @@ function WorkModal({ kind, cfg, initial, onClose, onSaved }) {
       <div className="form">
         <Field label="Date"><input type="date" className="input" value={d.date || ''} onChange={inp('date')} /></Field>
         <Field label="Company"><CompanyPicker value={d.companyId} onChange={set('companyId')} /></Field>
-        <Field label="Work" hint={due ? `Due on ${fmt(due)}${days ? ` (${days} days)` : ''}` : d.work ? 'No time limit set for this work.' : ''}><LookupSelect lk={cfg.workKey} value={d.work} onChange={set('work')} /></Field>
-        <Field label="Status"><LookupSelect lk={cfg.statusKey} value={d.status} onChange={set('status')} allowEmpty={false} /></Field>
+        <Field label="Work" full={kind === 'claims' && !isEdit} hint={due ? `Due on ${fmt(due)}${days ? ` (${days} days)` : ''}` : d.work ? 'No time limit set for this work.' : ''}><LookupSelect lk={cfg.workKey} value={d.work} onChange={set('work')} /></Field>
+        {(kind !== 'claims' || isEdit) && (
+          <Field label="Status"><LookupSelect lk={cfg.statusKey} value={d.status} onChange={set('status')} allowEmpty={false} /></Field>
+        )}
         <Field label={cfg.who} full><input className="input" value={(kind === 'claims' ? d.employee : d.details) || ''} onChange={inp(kind === 'claims' ? 'employee' : 'details')} /></Field>
         {kind === 'claims' && <>
           <Field label="Claim type" hint="Pick from list or type manually">

@@ -28,7 +28,7 @@ export const DEF = {
   // PF Department
   pfNumber: 'PF Number', pfRegion: 'PF Region', pfCoverageDate: 'PF Date of Coverage',
   pfEmail: 'PF Register Email ID', pfMobile: 'PF Register Mobile No',
-  dsc: 'DSC Status', dscValidOn: 'DSC Expire', esign: 'eSign Status',
+  dsc: 'DSC Status', dscValidOn: 'DSC Expire', dscInDate: 'DSC In Date', dscOutDate: 'DSC Out Date', esign: 'eSign Status',
   form5: 'Form 5 Status', specimenCard: 'Specimen Signature Card', documents: 'Documents', pfRemarks: 'PF Remarks',
   // ESIC Department
   esicNumber: 'ESIC Number', esicRegion: 'ESIC Region', esicCoverageDate: 'ESIC Date of Coverage',
@@ -47,7 +47,7 @@ export const DEF = {
 };
 
 export const ENTITY = {
-  company: { name: 'Company', lk: LK, staff: ['assignedTo'], dates: ['closingDate', 'pfCoverageDate', 'esicCoverageDate', 'dscValidOn', 'factoryValidFrom', 'factoryExpireDate', 'stabilityDate', 'followUpOn'], labels: DEF },
+  company: { name: 'Company', lk: LK, staff: ['assignedTo'], dates: ['closingDate', 'pfCoverageDate', 'esicCoverageDate', 'dscValidOn', 'dscInDate', 'dscOutDate', 'factoryValidFrom', 'factoryExpireDate', 'stabilityDate', 'followUpOn'], labels: DEF },
   task: { name: 'KYC job', lk: { work: 'compliance_work', status: 'task_status' }, dates: ['date', 'due', 'done'], company: ['companyId'],
     labels: { date: 'Date', companyId: 'Company', details: 'Details', work: 'Work', due: 'Due date', status: 'Status', done: 'Done on', month: 'Month', remarks: 'Remarks' } },
   claim: { name: 'Claim', lk: { work: 'claim_work', status: 'claim_status' }, dates: ['date', 'due', 'done'], company: ['companyId'], secret: ['uanPassword'],
