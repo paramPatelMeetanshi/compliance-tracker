@@ -47,3 +47,39 @@ export function delayDays(item) {
   return Math.max(0, daysBetween(end, item.due));
 }
 export const isPending = (db, item, kind) => makeLookups(db).flag(kind === 'claim' ? 'claim_status' : 'task_status', item.status) !== 'done';
+
+const REG_ACTS = [
+  ['pf', 'PF', 'registration_status'],
+  ['esic', 'ESIC', 'registration_status'],
+  ['bonus', 'Bonus', 'yes_no'],
+  ['pt', 'PT', 'registration_status'],
+  ['shop', 'Shop', 'yes_no'],
+  ['minimumWages', 'Minimum Wages', 'yes_no'],
+  ['glwf', 'GLWF', 'yes_no'],
+  ['factory', 'Factory Act', 'registration_status'],
+  ['gratuityAct', 'Gratuity Act', 'yes_no'],
+  ['contractLabourAct', 'Contract Labour Act', 'yes_no'],
+];
+
+// Detects registrations/licenses marked Pending or In Process, OR marked Yes while their number/certificate is blank.
+export function pendingRegistrations(db, c) {
+  const { flag } = makeLookups(db);
+  if (!c.name || flag('company_status', c.status) === 'closed') return [];
+  const out = [];
+  for (const [f, label, lk] of REG_ACTS) {
+    if (flag(lk, c[f]) === 'pending') {
+      out.push(`${label}: ${c[f] === 'IN_PROCESS' ? 'In Process' : 'Pending'}`);
+    }
+  }
+  if (flag('registration_status', c.pf) === 'active' && !c.pfNumber) out.push('PF Number missing');
+  if (flag('registration_status', c.esic) === 'active' && !c.esicNumber) out.push('ESIC Number missing');
+  if (flag('yes_no', c.glwf) === 'active' && !c.glwfNumber) out.push('GLWF No. missing');
+  if (flag('registration_status', c.pt) === 'active' && !c.ptRcNumber && !c.ptEcNumber) out.push('PT RC/EC No. missing');
+  if (flag('yes_no', c.shop) === 'active' && !c.shopLicenseNumber) out.push('Shop License No. missing');
+  if (flag('registration_status', c.factory) === 'active') {
+    if (!c.factoryLicenseNumber) out.push('Factory License No. missing');
+    if (!c.planApproval) out.push('Plan Approval missing');
+    if (!c.stabilityDate && !c.stability) out.push('Stability Certificate missing');
+  }
+  return out;
+}

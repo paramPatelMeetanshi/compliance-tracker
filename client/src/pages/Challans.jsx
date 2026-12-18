@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, Download, Plus } from 'lucide-react';
 import { api } from '../api.js';
-import { useApp, fmtMonth } from '../ctx.js';
-import { Pager, usePaged, Empty, CompanyPicker, FilterToggle } from '../components/ui.jsx';
+import { useApp, fmtMonth, downloadCsv, plural } from '../ctx.js';
+import { Pager, usePaged, Empty, CompanyPicker, FilterToggle, Modal, Field } from '../components/ui.jsx';
 
 // One status dropdown. `pending` = an employee's change that is waiting for the owner.
 function Cell({ value, pending, onChange, label }) {
   const { opt, meta } = useApp();
   const col = opt('challan_status', value)?.color || 'gray';
   return (
-    <select className={`select chip-${value ? col : 'gray'} ${pending ? 'pendcell' : ''}`} style={{ minWidth: 98, fontWeight: 500 }} value={value || ''} onChange={(e) => onChange(e.target.value)} aria-label={label} title={pending ? 'Waiting for owner approval' : undefined}>
+    <select className={`select chip-${value ? col : 'gray'} ${pending ? 'pendcell' : ''}`} style={{ minWidth: 112, fontWeight: 500 }} value={value || ''} onChange={(e) => onChange(e.target.value)} aria-label={label} title={pending ? 'Waiting for owner approval' : undefined}>
       <option value="">—</option>{meta.lookups.challan_status.options.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
     </select>
   );
@@ -17,10 +17,21 @@ function Cell({ value, pending, onChange, label }) {
 
 // the financial year (April to March) that a given date falls in
 const fyStart = (iso) => (+iso.slice(5, 7) >= 4 ? +iso.slice(0, 4) : +iso.slice(0, 4) - 1);
+const isDueInMonth = (item, ym) => {
+  if (!item.dueMonths || !item.dueMonths.length) return true;
+  return item.dueMonths.includes(+ym.slice(5, 7));
+};
+
+const TRACK_ITEMS = [
+  { code: 'PF_CHALLAN', label: 'PF Return' },
+  { code: 'ESIC_CHALLAN', label: 'ESIC Return' },
+  { code: 'PF_RECEIPT', label: 'PF Receipt' },
+  { code: 'ESIC_RECEIPT', label: 'ESIC Receipt' },
+];
 
 export default function Challans({ params = {} }) {
   const { today, meta, isAdmin, saved, notify } = useApp();
-  const [view, setView] = useState('month'); // 'month' = all companies, one month | 'company' = one company, 12 months
+  const [view, setView] = useState('month'); // 'month' | 'company' | 'pending'
   const [pend, setPend] = useState({}); // my requests waiting for approval: `${companyId}|${month}|${item}` -> status
   const items = meta.lookups.challan_item.options.filter((o) => o.active);
   const loadPend = () => { if (!isAdmin) api.get('/requests?status=pending&entity=challan').then((r) => setPend(Object.fromEntries(r.map((x) => [`${x.data.companyId}|${x.data.month}|${x.data.item}`, x.data.status || ''])))); };
@@ -35,41 +46,361 @@ export default function Challans({ params = {} }) {
   return (
     <>
       <div className="seg" style={{ marginBottom: 14 }} role="tablist" aria-label="Compliance view">
-        <button className={view === 'month' ? 'on in' : ''} onClick={() => setView('month')}>All companies · one month</button>
+        <button className={view === 'month' ? 'on in' : ''} onClick={() => setView('month')}>All companies · month wise</button>
         <button className={view === 'company' ? 'on in' : ''} onClick={() => setView('company')}>One company · 12 months</button>
+        <button className={view === 'pending' ? 'on in' : ''} onClick={() => setView('pending')}>Pending months</button>
       </div>
       {!isAdmin && <div className="note" style={{ marginBottom: 12 }}>Changes you make here go to the owner for approval. A cell with an amber outline is waiting for approval.</div>}
-      {view === 'month' ? <ByMonth items={items} pend={pend} set={set} today={today} params={params} /> : <ByCompany items={items} pend={pend} set={set} today={today} />}
+      {view === 'month'
+        ? <ByMonth items={items} pend={pend} setPend={setPend} set={set} today={today} params={params} />
+        : view === 'company'
+          ? <ByCompany items={items} pend={pend} set={set} today={today} />
+          : <PendingMonths today={today} />}
     </>
   );
 }
 
-function ByMonth({ items, pend, set, today, params = {} }) {
-  const { companies, meta, opt, isAdmin, uname } = useApp();
-  const [month, setMonth] = useState(params.month || today.slice(0, 7)); const [cells, setCells] = useState({}); const [q, setQ] = useState(''); const [who, setWho] = useState(params.assignee || ''); const [onlyPending, setOnly] = useState(!!params.onlyPending); const [fopen, setFopen] = useState(false);
-  useEffect(() => { api.get(`/challans?month=${month}`).then((r) => setCells(Object.fromEntries(r.map((x) => [`${x.companyId}|${x.item}`, x.status])))); }, [month]);
-  const val = (c, i) => (`${c.id}|${month}|${i.code}` in pend ? pend[`${c.id}|${month}|${i.code}`] : cells[`${c.id}|${i.code}`]);
-  const open = (c, i) => { const f = opt('challan_status', val(c, i))?.flag; return f !== 'done' && f !== 'na'; };
-  const rows = useMemo(() => companies.filter((c) => c.name && !['closed', 'na'].includes(opt('company_status', c.status)?.flag) && (!who || (who === '__none' ? !c.assignedTo : String(c.assignedTo) === who)) && (!q || c.name.toLowerCase().includes(q.toLowerCase())) && (!onlyPending || items.some((i) => open(c, i)))), [companies, q, who, onlyPending, cells, pend]);
+const buildMonthsWindow = (today, extraMonths = []) => {
+  const s = new Set(extraMonths.filter((m) => /^\d{4}-\d{2}$/.test(m)));
+  const y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7));
+  for (let off = -11; off <= 1; off++) {
+    const d = new Date(Date.UTC(y, m - 1 + off, 1));
+    s.add(d.toISOString().slice(0, 7));
+  }
+  return [...s].sort((a, b) => b.localeCompare(a));
+};
+
+function ByMonth({ items, pend, setPend, set, today, params = {} }) {
+  const { companies, meta, opt, isAdmin, cname, notify, saved, reloadMeta } = useApp();
+  const [month, setMonth] = useState(params.month || ''); // '' = All months
+  const [cells, setCells] = useState(null);
+  const [q, setQ] = useState('');
+  const [who, setWho] = useState(params.assignee || '');
+  const [onlyPending, setOnly] = useState(!!params.onlyPending);
+  const [itemFilter, setItemFilter] = useState('');
+  const [fopen, setFopen] = useState(false);
+  const [marking, setMarking] = useState(false);
+  const [addingType, setAddingType] = useState(false);
+  const tableRef = useRef(null);
+
+  useEffect(() => {
+    api.get('/challans?all=1').then((r) => {
+      const map = {};
+      for (const x of r) if (x.status) map[`${x.companyId}|${x.month}|${x.item}`] = x.status;
+      setCells(map);
+    });
+  }, []);
+
+  const val = (cid, m, code) => (`${cid}|${m}|${code}` in pend ? pend[`${cid}|${m}|${code}`] : cells?.[`${cid}|${m}|${code}`]);
+  const isMarkedPending = (c, m, i) => opt('challan_status', val(c.id, m, i.code))?.flag === 'pending';
+  const open = (c, m, i) => { const f = opt('challan_status', val(c.id, m, i.code))?.flag; return f !== 'done' && f !== 'na'; };
+
+  const activeCompanies = useMemo(() => companies.filter((c) => c.name && !['closed', 'na'].includes(opt('company_status', c.status)?.flag) && (!who || (who === '__none' ? !c.assignedTo : String(c.assignedTo) === who)) && (!q || c.name.toLowerCase().includes(q.toLowerCase()))), [companies, q, who]);
+
+  const dataMonths = useMemo(() => {
+    const s = new Set();
+    if (cells) for (const k of Object.keys(cells)) s.add(k.split('|')[1]);
+    for (const k of Object.keys(pend)) s.add(k.split('|')[1]);
+    return [...s].sort((a, b) => b.localeCompare(a));
+  }, [cells, pend]);
+
+  const monthOptions = useMemo(() => buildMonthsWindow(today, dataMonths), [today, dataMonths]);
+
+  // Month-wise rows: when "All months" is selected, show every (company, month) that has any saved/pending status.
+  const baseRows = useMemo(() => {
+    if (!cells) return [];
+    if (month) return activeCompanies.map((c) => ({ c, month }));
+    const out = [];
+    for (const m of dataMonths) {
+      for (const c of activeCompanies) {
+        if (items.some((i) => val(c.id, m, i.code))) out.push({ c, month: m });
+      }
+    }
+    return out;
+  }, [cells, month, dataMonths, activeCompanies, pend, items]);
+
+  const itemPendingCounts = useMemo(() => {
+    const out = {};
+    for (const i of items) out[i.code] = baseRows.filter((r) => isMarkedPending(r.c, r.month, i)).length;
+    return out;
+  }, [baseRows, items, cells, pend]);
+
+  const totalPendingAny = useMemo(() => baseRows.filter((r) => items.some((i) => isMarkedPending(r.c, r.month, i))).length, [baseRows, items, cells, pend]);
+
+  const rows = useMemo(() => baseRows.filter((r) => {
+    if (itemFilter) return isMarkedPending(r.c, r.month, { code: itemFilter });
+    if (onlyPending) return items.some((i) => open(r.c, r.month, i));
+    return true;
+  }), [baseRows, itemFilter, onlyPending, cells, pend, items]);
+
   const pg = usePaged(rows, 30);
+  if (!cells) return <div className="muted">Loading…</div>;
+
   return (
-    <div className="panel">
-      <div className="toolbar">
-        <input type="month" className="input" style={{ width: 170 }} value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month" />
-        <div className="search"><Search size={17} /><input className="input" placeholder="Search company" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        <FilterToggle open={fopen} onToggle={() => setFopen(!fopen)} count={(who ? 1 : 0) + (onlyPending ? 1 : 0)} onClear={() => { setWho(''); setOnly(false); }} />
+    <>
+      {/* Work-type-wise pending cards: core items + any periodic return that has pending > 0 */}
+      <div className="mini-cards" aria-label="Compliance pending summary">
+        <button className={`mcard ${!itemFilter ? 'on' : ''}`} onClick={() => setItemFilter('')}>
+          <b className="num">{totalPendingAny}</b>
+          <span>{month ? 'Companies pending' : 'Pending (month wise)'}</span>
+        </button>
+        {items.filter((i) => ['PF_CHALLAN', 'ESIC_CHALLAN', 'PT', 'PF_RECEIPT', 'ESIC_RECEIPT', 'ER_1'].includes(i.code) || (itemPendingCounts[i.code] || 0) > 0 || itemFilter === i.code).map((i) => (
+          <button key={i.code} className={`mcard ${itemFilter === i.code ? 'on' : ''}`} onClick={() => setItemFilter(itemFilter === i.code ? '' : i.code)}>
+            <b className="num">{itemPendingCounts[i.code] || 0}</b>
+            <span>{i.label}</span>
+          </button>
+        ))}
       </div>
-      {fopen && <div className="filters">
-        {isAdmin && <div><label className="label">Assigned to</label><select className="select" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Assigned to"><option value="">All staff</option><option value="__none">Unassigned</option>{meta.staff.filter((u) => u.role === 'employee').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>}
-        <div><label className="label">Pending only</label><label className="row" style={{ gap: 8, minHeight: 40 }}><input type="checkbox" checked={onlyPending} onChange={(e) => setOnly(e.target.checked)} />Only companies with something pending</label></div>
-      </div>}
-      <div className="tablewrap" style={{ maxHeight: '66vh' }}>{rows.length ? <table className="t"><thead><tr><th>Company</th><th>Assigned to</th>{items.map((i) => <th key={i.code}>{i.label}</th>)}</tr></thead><tbody>
-        {pg.slice.map((c) => <tr key={c.id}><td className="sticky1"><b>{c.name}</b></td><td>{c.assignedTo ? uname(c.assignedTo) : '—'}</td>
-          {items.map((i) => <td key={i.code}><Cell value={val(c, i)} pending={`${c.id}|${month}|${i.code}` in pend} label={`${c.name} ${i.label}`}
-            onChange={(s) => set(c.id, month, i.code, s, (v) => setCells((x) => ({ ...x, [`${c.id}|${i.code}`]: v })))} /></td>)}</tr>)}
-      </tbody></table> : <Empty title="No companies to show.">Change the filters above.</Empty>}</div>
-      <Pager p={pg} />
-    </div>
+
+      <div className="panel">
+        <div className="toolbar">
+          <select className="select" style={{ width: 175 }} value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Filter by month">
+            <option value="">All months</option>
+            {monthOptions.map((m) => <option key={m} value={m}>{fmtMonth(m)}</option>)}
+          </select>
+          <div className="search"><Search size={17} /><input className="input" placeholder="Search company" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          {isAdmin && (
+            <select className="select" style={{ width: 170 }} value={who} onChange={(e) => setWho(e.target.value)} aria-label="Filter by staff">
+              <option value="">All staff</option>
+              <option value="__none">Unassigned</option>
+              {meta.staff.filter((u) => u.role === 'employee').map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+            </select>
+          )}
+          <FilterToggle open={fopen} onToggle={() => setFopen(!fopen)} count={(onlyPending ? 1 : 0) + (itemFilter ? 1 : 0)} onClear={() => { setOnly(false); setItemFilter(''); }} />
+          {isAdmin && <button className="btn" onClick={() => setAddingType(true)}>+ New type</button>}
+          <button className="btn pri" onClick={() => setMarking(true)}><Plus size={16} />Add compliance</button>
+        </div>
+        {fopen && (
+          <div className="filters">
+            <div><label className="label">Pending only</label><label className="row" style={{ gap: 8, minHeight: 40 }}><input type="checkbox" checked={onlyPending} onChange={(e) => setOnly(e.target.checked)} />Only rows with something open</label></div>
+          </div>
+        )}
+        <div className="tablewrap" ref={tableRef} style={{ maxHeight: '66vh' }}>
+          {rows.length ? (
+            <table className="t">
+              <thead>
+                <tr>
+                  <th className="sticky1" style={{ zIndex: 2 }}>Company</th>
+                  <th>Month</th>
+                  {items.map((i) => {
+                    const dueNow = month ? isDueInMonth(i, month) : false;
+                    return (
+                      <th key={i.code} style={dueNow && i.dueMonths?.length ? { background: 'var(--saffron-bg)', color: 'var(--saffron-ink)' } : undefined}>
+                        <div>{i.label}</div>
+                        {i.dueNote && <div style={{ fontSize: '.7rem', fontWeight: 400, opacity: 0.85, whiteSpace: 'normal', maxWidth: 112 }}>{i.dueNote}</div>}
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {pg.slice.map((r) => (
+                  <tr key={`${r.c.id}|${r.month}`}>
+                    <td className="sticky1"><b>{r.c.name}</b></td>
+                    <td className="num" style={{ whiteSpace: 'nowrap' }}><span className="chip chip-blue">{fmtMonth(r.month)}</span></td>
+                    {items.map((i) => {
+                      const dueCell = !month && i.dueMonths?.length && isDueInMonth(i, r.month);
+                      return (
+                        <td key={i.code} style={dueCell ? { background: 'var(--saffron-bg)' } : undefined}>
+                          <Cell value={val(r.c.id, r.month, i.code)} pending={`${r.c.id}|${r.month}|${i.code}` in pend} label={`${r.c.name} ${fmtMonth(r.month)} ${i.label}`}
+                            onChange={(s) => set(r.c.id, r.month, i.code, s, (v) => setCells((x) => {
+                              const next = { ...x };
+                              if (v) next[`${r.c.id}|${r.month}|${i.code}`] = v;
+                              else delete next[`${r.c.id}|${r.month}|${i.code}`];
+                              return next;
+                            }))} />
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <Empty title="No compliance entries to show.">{month ? 'Change the filters or pick another month.' : 'Pick a specific month from the dropdown above or click + Add compliance to add entries.'}</Empty>}
+        </div>
+        <Pager p={pg} />
+      </div>
+      {marking && (
+        <AddComplianceModal
+          items={items}
+          defaultMonth={month || today.slice(0, 7)}
+          onClose={() => setMarking(false)}
+          onSave={async ({ companyId, month: m, selectedItems, status }) => {
+            let pendingCount = 0;
+            try {
+              const updates = {};
+              const pendUpdates = {};
+              for (const item of selectedItems) {
+                const res = await api.put('/challans', { companyId, month: m, item, status: status || null });
+                if (res?.pending) {
+                  pendingCount++;
+                  pendUpdates[`${companyId}|${m}|${item}`] = status || '';
+                } else {
+                  updates[`${companyId}|${m}|${item}`] = status || undefined;
+                }
+              }
+              if (Object.keys(pendUpdates).length) setPend((p) => ({ ...p, ...pendUpdates }));
+              if (Object.keys(updates).length) setCells((x) => {
+                const next = { ...x };
+                for (const [k, v] of Object.entries(updates)) {
+                  if (v) next[k] = v; else delete next[k];
+                }
+                return next;
+              });
+              setMarking(false);
+              const label = `${plural(selectedItems.length, 'item')} for ${cname(companyId)} (${fmtMonth(m)})`;
+              if (pendingCount) saved({ pending: true }, `Sent ${label} for owner approval.`);
+              else notify(`Saved ${label}.`);
+            } catch (e) {
+              notify(e.message, true);
+            }
+          }}
+        />
+      )}
+      {addingType && (
+        <AddComplianceTypeModal
+          onClose={() => setAddingType(false)}
+          onSave={async ({ label, dueNote, dueMonths }) => {
+            try {
+              await api.post('/lookups/challan_item', {
+                label,
+                ...(dueNote ? { dueNote } : {}),
+                ...(dueMonths.length ? { dueMonths } : {}),
+              });
+              await reloadMeta();
+              setAddingType(false);
+              notify(`Added “${label}” compliance column.`);
+              setTimeout(() => {
+                if (tableRef.current) tableRef.current.scrollTo({ left: tableRef.current.scrollWidth, behavior: 'smooth' });
+              }, 80);
+            } catch (e) {
+              notify(e.message, true);
+            }
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function AddComplianceTypeModal({ onClose, onSave }) {
+  const [label, setLabel] = useState('');
+  const [dueNote, setDueNote] = useState('');
+  const [dueMonths, setDueMonths] = useState([]);
+  const [busy, setBusy] = useState(false);
+
+  const toggleM = (m) => setDueMonths((p) => (p.includes(m) ? p.filter((x) => x !== m) : [...p, m].sort((a, b) => a - b)));
+  const submit = async () => {
+    const name = label.trim();
+    if (!name) return;
+    setBusy(true);
+    try { await onSave({ label: name, dueNote: dueNote.trim(), dueMonths }); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <Modal
+      title="Add compliance type"
+      onClose={onClose}
+      footer={<>
+        <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+        <button className="btn pri" disabled={!label.trim() || busy} onClick={submit}>{busy ? 'Adding…' : 'Add type'}</button>
+      </>}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <Field label="Compliance name" hint="This will appear as a new column in Compliance, Dashboard, and Reports.">
+          <input className="input" autoFocus placeholder="For example: BOCW, LWF, Shop Renewal" value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+        </Field>
+        <Field label="Frequency / due note (optional)" hint="Shown neatly under the column name.">
+          <input className="input" placeholder="For example: Monthly, or Half-yearly · Jun & Dec" value={dueNote} onChange={(e) => setDueNote(e.target.value)} />
+        </Field>
+        <Field label="Due months (optional)" hint="Leave all unselected if due every month. Selected months highlight yellow in the table.">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 6 }}>
+            {MONTHS_SHORT.map((nm, idx) => {
+              const m = idx + 1;
+              const on = dueMonths.includes(m);
+              return (
+                <button key={nm} type="button" className={`cpill ${on ? 'on' : ''}`} style={{ padding: '6px 0', textAlign: 'center' }} onClick={() => toggleM(m)}>
+                  {nm}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+function AddComplianceModal({ items, defaultMonth, onClose, onSave }) {
+  const { meta } = useApp();
+  const statusOpts = meta.lookups.challan_status.options.filter((o) => o.active !== false);
+  const defaultStatus = statusOpts.find((o) => o.flag === 'pending')?.code || statusOpts[0]?.code || '';
+  const [m, setM] = useState(defaultMonth);
+  const [companyId, setCompanyId] = useState(null);
+  const [picked, setPicked] = useState([]);
+  const [status, setStatus] = useState(defaultStatus);
+  const [busy, setBusy] = useState(false);
+
+  const toggle = (code) => setPicked((p) => (p.includes(code) ? p.filter((x) => x !== code) : [...p, code]));
+  const submit = async () => {
+    if (!companyId || !picked.length || !m) return;
+    setBusy(true);
+    try { await onSave({ companyId, month: m, selectedItems: picked, status }); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <Modal
+      title="Add compliance"
+      onClose={onClose}
+      footer={<>
+        <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+        <button className="btn pri" disabled={!companyId || !picked.length || !m || busy} onClick={submit}>
+          {busy ? 'Saving…' : picked.length > 1 ? `Save (${picked.length} items)` : 'Save'}
+        </button>
+      </>}
+    >
+      <div className="form" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <Field label="Month">
+          <input type="month" className="input" value={m} onChange={(e) => setM(e.target.value)} />
+        </Field>
+        <Field label="Status">
+          <select className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
+            {statusOpts.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <Field label="Company">
+          <CompanyPicker value={companyId} onChange={setCompanyId} placeholder="Search company name or file no." />
+        </Field>
+      </div>
+      <div style={{ marginTop: 14 }}>
+        <div className="row" style={{ marginBottom: 8 }}>
+          <label className="label" style={{ margin: 0 }}>Compliance items</label>
+          <div className="grow" />
+          <button type="button" className="btn sm ghost" onClick={() => setPicked(items.map((i) => i.code))}>Select all</button>
+          <button type="button" className="btn sm ghost" onClick={() => setPicked([])}>Clear</button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 8 }}>
+          {items.map((i) => {
+            const on = picked.includes(i.code);
+            return (
+              <label key={i.code} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 10px', borderRadius: 10, border: `1px solid ${on ? 'var(--ink)' : 'var(--line)'}`, background: on ? 'var(--saffron-bg)' : '#fff', cursor: 'pointer' }}>
+                <input type="checkbox" checked={on} onChange={() => toggle(i.code)} style={{ marginTop: 3 }} />
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '.9rem' }}>{i.label}</div>
+                  {i.dueNote && <div className="muted" style={{ fontSize: '.74rem' }}>{i.dueNote}</div>}
+                </div>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -87,11 +418,170 @@ function ByCompany({ items, pend, set, today }) {
         <select className="select" style={{ width: 240 }} value={fy} onChange={(e) => setFy(Number(e.target.value))} aria-label="Financial year">{years.map((y) => <option key={y} value={y}>Apr {y} – Mar {y + 1}</option>)}</select>
         {cid && <b>{cname(cid)}</b>}
       </div>
-      {cid ? <div className="tablewrap"><table className="t"><thead><tr><th>Month</th>{items.map((i) => <th key={i.code}>{i.label}</th>)}</tr></thead><tbody>
-        {months.map((m) => <tr key={m} style={m === today.slice(0, 7) ? { background: 'var(--saffron-bg)' } : undefined}><td><b>{fmtMonth(m)}</b></td>
-          {items.map((i) => <td key={i.code}><Cell value={val(m, i)} pending={`${cid}|${m}|${i.code}` in pend} label={`${byId.get(cid)?.name} ${fmtMonth(m)} ${i.label}`}
-            onChange={(s) => set(cid, m, i.code, s, (v) => setCells((x) => ({ ...x, [`${m}|${i.code}`]: v })))} /></td>)}</tr>)}
-      </tbody></table></div> : <Empty title="Pick a company.">You will see its monthly returns &amp; receipts for all 12 months of the financial year.</Empty>}
+      {cid ? (
+        <div className="tablewrap">
+          <table className="t">
+            <thead>
+              <tr>
+                <th>Month</th>
+                {items.map((i) => (
+                  <th key={i.code}>
+                    <div>{i.label}</div>
+                    {i.dueNote && <div style={{ fontSize: '.7rem', fontWeight: 400, color: 'var(--muted)', whiteSpace: 'normal', maxWidth: 112 }}>{i.dueNote}</div>}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {months.map((m) => (
+                <tr key={m} style={m === today.slice(0, 7) ? { background: 'var(--saffron-bg)' } : undefined}>
+                  <td><b>{fmtMonth(m)}</b></td>
+                  {items.map((i) => {
+                    const dueNow = isDueInMonth(i, m);
+                    return (
+                      <td key={i.code} style={!dueNow && i.dueMonths?.length ? { opacity: 0.45 } : undefined}>
+                        <Cell value={val(m, i)} pending={`${cid}|${m}|${i.code}` in pend} label={`${byId.get(cid)?.name} ${fmtMonth(m)} ${i.label}`}
+                          onChange={(s) => set(cid, m, i.code, s, (v) => setCells((x) => ({ ...x, [`${m}|${i.code}`]: v })))} />
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <Empty title="Pick a company.">You will see its monthly returns &amp; receipts for all 12 months of the financial year.</Empty>}
     </div>
+  );
+}
+
+function PendingMonths() {
+  const { byId, meta, isAdmin } = useApp();
+  const [all, setAll] = useState(null);
+  const [q, setQ] = useState('');
+  const [who, setWho] = useState('');
+  const [monthFilter, setMonthFilter] = useState('');
+  const [item, setItem] = useState(''); // '' | PF_CHALLAN | ESIC_CHALLAN | PF_RECEIPT | ESIC_RECEIPT
+  const [minMonths, setMinMonths] = useState(1);
+
+  useEffect(() => { api.get('/challans?all=1').then(setAll); }, []);
+
+  const availMonths = useMemo(() => {
+    if (!all) return [];
+    const s = new Set();
+    for (const r of all) if (r.status === 'PENDING' && TRACK_ITEMS.some((t) => t.code === r.item)) s.add(r.month);
+    return [...s].sort((a, b) => b.localeCompare(a));
+  }, [all]);
+
+  const summary = useMemo(() => {
+    if (!all) return [];
+    const byComp = new Map();
+    for (const r of all) {
+      if (r.status !== 'PENDING') continue;
+      if (monthFilter && r.month !== monthFilter) continue;
+      if (!TRACK_ITEMS.some((t) => t.code === r.item)) continue;
+      if (!byComp.has(r.companyId)) byComp.set(r.companyId, { companyId: r.companyId, byItem: { PF_CHALLAN: [], ESIC_CHALLAN: [], PF_RECEIPT: [], ESIC_RECEIPT: [] } });
+      byComp.get(r.companyId).byItem[r.item].push(r.month);
+    }
+    return [...byComp.values()].map((row) => {
+      for (const k of Object.keys(row.byItem)) row.byItem[k].sort();
+      const total = Object.values(row.byItem).reduce((s, arr) => s + arr.length, 0);
+      return { ...row, total };
+    }).sort((a, b) => b.total - a.total);
+  }, [all, monthFilter]);
+
+  const cardCounts = useMemo(() => {
+    const out = {};
+    for (const t of TRACK_ITEMS) out[t.code] = summary.filter((r) => r.byItem[t.code].length > 0).length;
+    return out;
+  }, [summary]);
+
+  const shown = useMemo(() => summary.filter((r) => {
+    const c = byId.get(r.companyId); if (!c) return false;
+    if (who && (who === '__none' ? c.assignedTo : String(c.assignedTo) !== who)) return false;
+    if (q && !(c.name || '').toLowerCase().includes(q.toLowerCase()) && String(c.fileNo) !== q.trim()) return false;
+    if (item) return r.byItem[item].length >= minMonths;
+    return TRACK_ITEMS.some((t) => r.byItem[t.code].length >= minMonths);
+  }), [summary, byId, who, q, item, minMonths]);
+
+  const pg = usePaged(shown, 30);
+  if (!all) return <div className="muted">Loading…</div>;
+
+  const renderCell = (months) => months.length ? (
+    <div>
+      <span className={`chip num ${months.length >= 3 ? 'chip-red' : 'chip-amber'}`}>{plural(months.length, 'month')}</span>
+      <div className="muted" style={{ fontSize: '.78rem', marginTop: 2 }}>{months.map(fmtMonth).join(', ')}</div>
+    </div>
+  ) : <span className="muted">—</span>;
+
+  return (
+    <>
+      <div className="mini-cards" aria-label="Pending months summary">
+        <button className={`mcard ${!item ? 'on' : ''}`} onClick={() => setItem('')}>
+          <b className="num">{summary.length}</b>
+          <span>Total companies</span>
+        </button>
+        {TRACK_ITEMS.map((t) => (
+          <button key={t.code} className={`mcard ${item === t.code ? 'on' : ''}`} onClick={() => setItem(item === t.code ? '' : t.code)}>
+            <b className="num">{cardCounts[t.code] || 0}</b>
+            <span>{t.label} pending</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="panel">
+        <div className="toolbar">
+          <div className="search"><Search size={17} /><input className="input" placeholder="Search company or file no." value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <select className="select" style={{ width: 155 }} value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} aria-label="Filter by month">
+            <option value="">All months</option>
+            {availMonths.map((m) => <option key={m} value={m}>{fmtMonth(m)}</option>)}
+          </select>
+          <select className="select" style={{ width: 170 }} value={item} onChange={(e) => setItem(e.target.value)} aria-label="Pending item">
+            <option value="">Any PF / ESIC item</option>
+            {TRACK_ITEMS.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
+          </select>
+          <select className="select" style={{ width: 140 }} value={minMonths} onChange={(e) => setMinMonths(Number(e.target.value))} aria-label="Minimum months">
+            <option value={1}>1+ months</option>
+            <option value={2}>2+ months</option>
+            <option value={3}>3+ months</option>
+            <option value={6}>6+ months</option>
+          </select>
+          {isAdmin && (
+            <select className="select" style={{ width: 160 }} value={who} onChange={(e) => setWho(e.target.value)} aria-label="Filter by staff">
+              <option value="">All staff</option>
+              <option value="__none">Unassigned</option>
+              {meta.staff.filter((u) => u.role === 'employee').map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+            </select>
+          )}
+          <button className="btn" onClick={() => downloadCsv('pending-months.csv', [
+            ['Company', 'PF Return (months)', 'ESIC Return (months)', 'PF Receipt (months)', 'ESIC Receipt (months)'],
+            ...shown.map((r) => { const c = byId.get(r.companyId); return [c?.name, `${r.byItem.PF_CHALLAN.length} (${r.byItem.PF_CHALLAN.join(', ')})`, `${r.byItem.ESIC_CHALLAN.length} (${r.byItem.ESIC_CHALLAN.join(', ')})`, `${r.byItem.PF_RECEIPT.length} (${r.byItem.PF_RECEIPT.join(', ')})`, `${r.byItem.ESIC_RECEIPT.length} (${r.byItem.ESIC_RECEIPT.join(', ')})`]; }),
+          ])}><Download size={16} />Export Excel</button>
+        </div>
+
+        <div className="tablewrap">
+          {shown.length ? (
+            <table className="t">
+              <thead><tr><th>Company</th><th>PF Return</th><th>ESIC Return</th><th>PF Receipt</th><th>ESIC Receipt</th></tr></thead>
+              <tbody>
+                {pg.slice.map((r) => {
+                  const c = byId.get(r.companyId);
+                  return (
+                    <tr key={r.companyId}>
+                      <td><b>{c?.name}</b><div className="muted" style={{ fontSize: '.78rem' }}>File #{c?.fileNo}</div></td>
+                      <td>{renderCell(r.byItem.PF_CHALLAN)}</td>
+                      <td>{renderCell(r.byItem.ESIC_CHALLAN)}</td>
+                      <td>{renderCell(r.byItem.PF_RECEIPT)}</td>
+                      <td>{renderCell(r.byItem.ESIC_RECEIPT)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : <Empty title="No pending months found.">Try lowering the minimum months filter.</Empty>}
+        </div>
+        <Pager p={pg} />
+      </div>
+    </>
   );
 }

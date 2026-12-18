@@ -32,24 +32,26 @@ add('company_method', [('STATEMENT','Statement',None,None),('CALL','Call',None,N
 add('in_out', [('IN','IN',None,None),('OUT','OUT',None,None)])
 add('file_remark', [(c, c.replace('_',' ').title(), None, None) for c in ['FILE_AT_OFFICE','FILE_AT_COMPANY','FILE_AT_FACTORY','FILE_AT_COMPANY_TEM_CLOSED','FILE_AT_OFFICE_CLOSED_AS_PER_INSTRUCTION']])
 add('site', [('BHAVNAGAR','Bhavnagar',None,None)])
-reg = [('YES','Yes','active',None),('NO','No',None,None),('C','Closed','closed',None),('NA','NA','na',None)]
+reg = [('YES','Yes','active',None),('NO','No',None,None),('NA','NA','na',None),('CLOSED','Closed','closed',None),('PENDING','Pending','pending',None),('IN_PROCESS','In Process','pending',None)]
 add('registration_status', reg)
-add('yes_no', [('YES','Yes','active',None),('NO','No',None,None)])
+add('yes_no', [('YES','Yes','active',None),('NO','No',None,None),('NA','NA','na',None),('CLOSED','Closed','closed',None),('PENDING','Pending','pending',None),('IN_PROCESS','In Process','pending',None)])
 add('pmvbry_status', [('DONE','Done','done',None),('NO_ERROR','No Error',None,None),('ESIGN','eSign',None,None),('SELF','Self',None,None),('CLOSED','Closed','closed',None),('NA','NA','na',None)])
 add('c_fee', [('YES','Yes',None,None),('NO','No',None,None),('YES_AFFIDAVIT','Yes & Affidavit',None,None),('LETTER','Letter',None,None),('YES_LETTER','Yes & Letter',None,None),('CALL_KARVO','Call Karvo',None,None),('NA','NA','na',None)])
 add('weekly_off', [('SUN','Sun',None,None),('MON','Mon',None,None),('TU','Tue',None,None),('WED','Wed',None,None),('THU','Thu',None,None),('FRI','Fri',None,None),('SAT','Sat',None,None),('RANDOME','Random',None,None),('NA','NA','na',None)])
 add('signature_status', [('ACTIVE','Active','active',7),('PENDING','Pending','pending',7),('REGISTER','Register',None,7),('LETTER','Letter',None,7),('UPLOAD','Upload',None,3),('REJECT','Reject',None,3),('EXPIRED','Expired',None,None),('CLOSED','Closed','closed',None),('NA','NA','na',None)])
 add('document_status', [('DONE','Done','done',None),('YES','Yes','done',None),('PENDING','Pending','pending',2),('DSC','DSC',None,None),('ERROR','Error',None,None),('CLOSED','Closed','closed',None),('NA','NA','na',None)])
 add('designation', [])
-add('compliance_work', [('UAN','UAN',None,3),('TIC','TIC',None,3),('UAN_TIC','UAN & TIC',None,3),('PF_KYC','PF KYC',None,3),('TIC_UPDATE','TIC Update',None,3),('NOMINATION','E-Nomination',None,10)])
+add('compliance_work', [('UAN_TIC','UAN & TIC',None,3),('PF_KYC','PF KYC',None,3),('TIC_UPDATE','TIC Update',None,3),('NOMINATION','E-Nomination',None,10)])
 add('task_status', [('PENDING','Pending','pending',None),('IN_PROGRESS','In progress',None,None),('DONE','Done','done',None)])
-add('claim_work', [('MB','MB',None,3),('BANK_UPDATE','Bank Update',None,5),('BANK_REJECT','Bank Reject',None,5),('ESIGN_DSC_APP','eSign/DSC App',None,3),('EPF','EPF',None,3),('COMPLAIN','Complain',None,7),('COMPLAIN_STATUS','Complain Status',None,7),('CLAIM_KARVA','Claim Karva',None,3),('SUBMIT','Submit',None,5),('RESUBMIT','Resubmit',None,5),('FOLLOWUP','Follow-up',None,7),('JIGAR','Jigar',None,3),('OTHER_CLAIMS','Other Claims',None,3),('SETTLE','Settle',None,7),('SETTLE_BY_MEMBER','Settle by Member',None,7)])
+add('claim_work', [('MB','MB',None,3),('BANK_UPDATE','Bank Update',None,5),('BANK_REJECT','Bank Reject',None,5),('ESIGN_DSC_APP','eSign/DSC App',None,3),('EPF','EPF',None,3),('COMPLAIN','Complain',None,7),('CLAIM_KARVA','Claim Karva',None,3),('SUBMIT','Submit',None,5),('RESUBMIT','Resubmit',None,5),('FOLLOWUP','Follow-up',None,7),('JIGAR','Jigar',None,3),('OTHER_CLAIMS','Other Claims',None,3),('SETTLE','Settle',None,7),('SETTLE_BY_MEMBER','Settle by Member',None,7)])
 add('claim_status', [('PENDING','Pending','pending',None),('SETTLE','Settled','done',None),('SETTLED_BY_MEMBER','Settled by member','done',None),('DONE','Done','done',None)])
-add('challan_item', [('PF_CHALLAN','PF',None,None),('ESIC_CHALLAN','ESIC',None,None),('PT','PT',None,None),('ER_1','ER-1',None,None),('PF_RECEIPT','PF Receipt',None,None),('ESIC_RECEIPT','ESIC Receipt',None,None)])
+add('challan_item', [('PF_CHALLAN','PF',None,None),('ESIC_CHALLAN','ESIC',None,None),('PT','PT',None,None),('PF_RECEIPT','PF Receipt',None,None),('ESIC_RECEIPT','ESIC Receipt',None,None),('ER_1','ER-1',None,None),('FORM_85','Form 85',None,None),('GLWF','GLWF',None,None),('BONUS_FORM_D','Bonus Reg & Form D',None,None),('ANNUAL_RETURN','Annual Return',None,None),('ANNUAL_LEAVE','Annual Leave',None,None),('POSH_ACT','POSH Act',None,None)])
 add('challan_status', [('OK','OK','done',None),('PENDING','Pending','pending',None),('NA','NA','na',None)])
 add('register_direction', [('INWARD','Inward',None,None),('OUTWARD','Outward',None,None)])
 add('register_detail', [(c, c.replace('_',' ').title(), None, None) for c in ['DSC_TOKEN','DSC_EX_TOKEN','FACTORY_DOCUMENT','LETTER','AFFIDAVIT','SALARY_REGISTER']])
-NAMES = {'company_status':'Company status','company_method':'Method','in_out':'File / Letter / DSC in-out','file_remark':'File remarks','site':'Sites','registration_status':'PF / ESIC / PT / Factory status','yes_no':'Yes / No','pmvbry_status':'PMVBRY status','c_fee':'C Fee','weekly_off':'Weekly off (W/O)','signature_status':'eSign & DSC status','document_status':'Documents / Form 5 / Specimen card status','designation':'Designations','compliance_work':'KYC work types','task_status':'KYC status','claim_work':'Claim work types','claim_status':'Claim status','challan_item':'Compliance (monthly returns & receipts)','challan_status':'Compliance status','register_direction':'Register direction','register_detail':'Register detail suggestions'}
+add('note_type', [('MISC_CALL','Misc Work / Call',None,None),('NOTICE','Notice',None,None),('INSPECTION','Inspection',None,None),('NEW_INQUIRY','New Company Inquiry',None,None),('REGISTRATION_LICENSE','Registration / License',None,None),('FOLLOW_UP','Follow-up',None,None)])
+add('note_status', [('PENDING','Pending','pending',None),('IN_PROGRESS','In progress',None,None),('DONE','Done','done',None)])
+NAMES = {'company_status':'Company status','company_method':'Method','in_out':'File / Letter / DSC in-out','file_remark':'File remarks','site':'Sites','registration_status':'PF / ESIC / PT / Factory status','yes_no':'Yes / No','pmvbry_status':'PMVBRY status','c_fee':'C Fee','weekly_off':'Weekly off (W/O)','signature_status':'eSign & DSC status','document_status':'Documents / Form 5 / Specimen card status','designation':'Designations','compliance_work':'KYC work types','task_status':'KYC status','claim_work':'Claim work types','claim_status':'Claim status','challan_item':'Compliance (monthly returns & receipts)','challan_status':'Compliance status','register_direction':'Register direction','register_detail':'Register detail suggestions','note_type':'Note categories','note_status':'Note status'}
 def flagcolor(o):
     return {'active':'green','done':'green','pending':'amber','closed':'gray','na':'gray'}.get(o['flag'] or '', 'blue')
 created = {}
@@ -91,11 +93,11 @@ for row in ws.iter_rows(min_row=2, values_only=True):
         authorityName=text(g(row,'NAME OF AUTHORITY')), designation=res('designation', g(row,'DESIG.')),
         authorityName2=None, designation2=None, authorityName3=None, designation3=None,
         closingDate=None, natureOfBusiness=None, contactNumber=None, companyAddress=None, factoryAddress=None,
-        bonus=None, shop=None, minimumWages=None, glwf=None, gratuityAct=None, contractLabourAct=None,
+        bonus=None, shop=None, minimumWages=None, glwf=None, glwfNumber=None, gratuityAct=None, contractLabourAct=None,
         pfNumber=None, pfRegion=None, pfCoverageDate=None, pfEmail=None, pfMobile=None, pfRemarks=None,
         esicNumber=None, esicRegion=None, esicCoverageDate=None, esicEmail=None, esicMobile=None,
         factoryLicenseNumber=None, finNumber=None, planApproval=None, factoryValidFrom=None, factoryExpireDate=None, stabilityDate=None, factoryEmail=None, factoryMobile=None,
-        hpHistory=[], workerHistory=[],
+        hpHistory=[], workerHistory=[], fees=[],
         panNumber=None, gstNumber=None, msmeNumber=None, shopLicenseNumber=None, ptRcNumber=None, ptEcNumber=None,
         followUpOn=None, followUpNote=None))
 # ---- DEMO ONLY: the workbook masks most company names (GGG x618, AAA, BBB...). Give them distinct,
@@ -186,7 +188,7 @@ FH = {
 DESC = {'assignedTo':'The staff member who looks after this company. Replaces the T1 to T8 task groups of the Excel sheet. Only this person (and the owner) can see the company.','fileNo':'Your own file number for the company. It can be changed; it must be unique.','fileLocation':'Where the physical company file is: IN (our office) or OUT.','letterStatus':'Whether the authorisation letter has come IN to the office.','dscToken':'Where the DSC token is: IN (our office) or OUT with the company.','pfLock':'Whether the PF account is locked. Locked accounts cannot file until unlocked.','cFee':'Whether the compliance fee is collected. Notes such as letter or affidavit are kept here.','weeklyOff':'The company weekly off day (W/O). Tasks are not planned on this day.','hp':'Horse power sanctioned on the factory licence.','employees':'Number of workers allowed on the factory licence.','stability':'Stability certificate year of the factory.','validUpTo':'Year until which the factory licence is valid.','pmvbry':'PM Viksit Bharat Rozgar Yojana status.','er1':'ER-1 (employer return) status.','form5':'Form 5 for the DSC / eSign registration.','specimenCard':'Specimen signature card of the authorised signatory.','dscValidOn':'Date the DSC token expires.','followUpOn':'Next date to follow up on DSC or eSign.'}
 fh = [dict(entity='company', field=f, label=l, description=DESC.get(f, '')) for f, l in FH['company'].items()]
 out = dict(version=2, lookups={k: dict(name=NAMES[k], options=v) for k, v in L.items()}, users=users, companies=companies, register=reg_rows, tasks=tasks, claims=claims,
-           challans=challans, schedule=sched, fieldHelp=fh)
+           challans=challans, notes=[], schedule=sched, fieldHelp=fh)
 json.dump(out, open(OUT, 'w'), indent=0, ensure_ascii=False)
 print('companies', len(companies), 'register', len(reg_rows), 'tasks', len(tasks), 'claims', len(claims), 'schedule', len(sched))
 print('auto-created options:', {k: v[:8] for k, v in created.items()})

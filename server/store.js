@@ -17,7 +17,7 @@ export const driver = REST_URL ? 'redis' : 'file';
 
 const VERSION = 3;
 const LIMIT = 900 * 1024; // stay well under the 1 MB request limit of the free Upstash plan
-const KEYS = ['lookups', 'users', 'companies', 'register', 'tasks', 'claims', 'challans', 'schedule', 'fieldHelp', 'requests', 'notifications', 'audit'];
+const KEYS = ['lookups', 'users', 'companies', 'register', 'tasks', 'claims', 'challans', 'notes', 'schedule', 'fieldHelp', 'requests', 'notifications', 'audit'];
 const EMPTY = (k) => (k === 'lookups' ? {} : []);
 
 const seed = () => ({ ...JSON.parse(fs.readFileSync(SEED, 'utf8')), version: VERSION, requests: [], notifications: [], audit: [] });
@@ -33,7 +33,7 @@ let cache = null; let rev = null; let last = {};
 function loadFile() {
   if (fs.existsSync(FILE)) {
     const cur = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-    if (cur.version === VERSION) return cur;
+    if (cur.version === VERSION) { cur.notes = cur.notes || []; return cur; }
     if (cur.version === 2) { // v2 -> v3 only adds the approval collections
       for (const k of ['requests', 'notifications', 'audit']) cur[k] = cur[k] || [];
       cur.version = VERSION; return cur;

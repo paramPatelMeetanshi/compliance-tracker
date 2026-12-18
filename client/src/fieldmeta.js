@@ -20,7 +20,7 @@ export const DEF = {
   companyAddress: 'Company Address', factoryAddress: 'Factory Address', instruction: 'Remarks / Instruction',
   // Registration
   pf: 'PF', esic: 'ESIC', bonus: 'Bonus', pt: 'PT', shop: 'Shop', minimumWages: 'Minimum Wages',
-  glwf: 'GLWF', factory: 'Factory Act', gratuityAct: 'Gratuity Act', contractLabourAct: 'Contract Labour Act',
+  glwf: 'GLWF', glwfNumber: 'GLWF No.', factory: 'Factory Act', gratuityAct: 'Gratuity Act', contractLabourAct: 'Contract Labour Act',
   // Signing Authority
   authorityName: 'Name 1', designation: 'Designation 1',
   authorityName2: 'Name 2', designation2: 'Designation 2',
@@ -28,7 +28,7 @@ export const DEF = {
   // PF Department
   pfNumber: 'PF Number', pfRegion: 'PF Region', pfCoverageDate: 'PF Date of Coverage',
   pfEmail: 'PF Register Email ID', pfMobile: 'PF Register Mobile No',
-  dsc: 'DSC Status', dscValidOn: 'DSC Expire', esign: 'eSign Status',
+  dsc: 'DSC Status', dscValidOn: 'DSC Expire', dscInDate: 'DSC In Date', dscOutDate: 'DSC Out Date', esign: 'eSign Status',
   form5: 'Form 5 Status', specimenCard: 'Specimen Signature Card', documents: 'Documents', pfRemarks: 'PF Remarks',
   // ESIC Department
   esicNumber: 'ESIC Number', esicRegion: 'ESIC Region', esicCoverageDate: 'ESIC Date of Coverage',
@@ -42,18 +42,20 @@ export const DEF = {
   panNumber: 'PAN Card', gstNumber: 'GST Certificate', msmeNumber: 'MSME Certificate',
   shopLicenseNumber: 'Shop License', ptRcNumber: 'PT RC Certificate', ptEcNumber: 'PT EC Certificate',
   // Legacy / extra
-  pfLock: 'LOCK NO LOCK', er1: 'ER-1', pmvbry: 'PMVBRY', cFee: 'C FEE', weeklyOff: 'W/O', site: 'SITE',
+  pfLock: 'LOCK NO LOCK', er1: 'ER-1', pmvbry: 'PMVBRY', cFee: 'C FEE', weeklyOff: 'W/O', site: 'Area / Site', fees: 'Fees',
   stability: 'Stability Year (legacy)', validUpTo: 'Valid Up To (legacy)', followUpOn: 'FOLLOW UP', followUpNote: 'REMARKS',
 };
 
 export const ENTITY = {
-  company: { name: 'Company', lk: LK, staff: ['assignedTo'], dates: ['closingDate', 'pfCoverageDate', 'esicCoverageDate', 'dscValidOn', 'factoryValidFrom', 'factoryExpireDate', 'stabilityDate', 'followUpOn'], labels: DEF },
+  company: { name: 'Company', lk: LK, staff: ['assignedTo'], dates: ['closingDate', 'pfCoverageDate', 'esicCoverageDate', 'dscValidOn', 'dscInDate', 'dscOutDate', 'factoryValidFrom', 'factoryExpireDate', 'stabilityDate', 'followUpOn'], labels: DEF },
   task: { name: 'KYC job', lk: { work: 'compliance_work', status: 'task_status' }, dates: ['date', 'due', 'done'], company: ['companyId'],
     labels: { date: 'Date', companyId: 'Company', details: 'Details', work: 'Work', due: 'Due date', status: 'Status', done: 'Done on', month: 'Month', remarks: 'Remarks' } },
   claim: { name: 'Claim', lk: { work: 'claim_work', status: 'claim_status' }, dates: ['date', 'due', 'done'], company: ['companyId'], secret: ['uanPassword'],
-    labels: { date: 'Date', companyId: 'Company', employee: 'Employee', work: 'Work', status: 'Status', due: 'Due date', done: 'Done on', uan: 'UAN', uanPassword: 'UAN password', mobile: 'Mobile', pf: 'PF no.', pfAdvance: 'PF / advance (₹)', pension: 'Pension (₹)', fiveIf: '5IF (₹)', query: 'Query / complaint' } },
+    labels: { date: 'Date', companyId: 'Company', employee: 'Employee', work: 'Work', claimType: 'Claim type', status: 'Status', due: 'Due date', done: 'Done on', uan: 'UAN', uanPassword: 'UAN password', mobile: 'Mobile', pf: 'PF no.', ppoNumber: 'PPO / Scheme Cert. No.', pfAdvance: 'PF / advance (₹)', pension: 'Pension (₹)', fiveIf: '5IF (₹)', query: 'Query / complaint', remarks: 'Remarks' } },
   register: { name: 'Register entry', lk: { direction: 'register_direction' }, dates: ['date'], company: ['companyId'],
     labels: { date: 'Date', direction: 'In / Out', companyId: 'Company', party: 'Party', details: 'Details', counterparty: 'Sent to / received by', docket: 'Docket no.', price: 'Courier price (₹)', updateCompany: 'Update company location' } },
+  note: { name: 'Note / reminder', lk: { type: 'note_type', status: 'note_status' }, dates: ['date', 'due', 'done'], company: ['companyId'],
+    labels: { date: 'Date', companyId: 'Company', companyName: 'New company / inquiry', contactNumber: 'Phone', type: 'Category', details: 'Details', due: 'Reminder date', status: 'Status', done: 'Done on' } },
   challan: { name: 'Compliance (monthly)', lk: { status: 'challan_status' }, dates: [], labels: { status: 'Status' } },
   setting: { name: 'Setting', lk: {}, dates: [], labels: {} },
 };
@@ -67,7 +69,10 @@ export function describeValue(app, entity, field, v) {
   if (E.staff?.includes(field)) return app.uname(v);
   if (E.company?.includes(field)) return app.cname(v);
   if (E.dates?.includes(field)) return fmt(v);
-  if (Array.isArray(v)) return v.map((x) => `${fmt(x.date)}: ${x.from ?? '—'} → ${x.to ?? '—'}`).join(' | ') || '—';
+  if (Array.isArray(v)) {
+    if (field === 'fees') return v.map((x) => `${x.dept || '—'}: ₹${x.fees ?? 0} (${x.period || '—'}${x.status ? `, ${x.status}` : ''})`).join(' | ') || '—';
+    return v.map((x) => `${fmt(x.date)}: ${x.from ?? '—'} → ${x.to ?? '—'}`).join(' | ') || '—';
+  }
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   return String(v);
 }
@@ -79,5 +84,5 @@ export function changeText(app, entity, changes) {
     .map((c) => `${fieldLabel(app, entity, c.field)}: ${c.from === null || c.from === undefined ? '' : `${describeValue(app, entity, c.field, c.from)} → `}${describeValue(app, entity, c.field, c.to)}`).join(' · ');
 }
 // Fields of the record a request is about (stored with the request), in reading order.
-export const CONTEXT_FIELDS = { company: ['fileNo', 'name', 'assignedTo'], task: ['companyId', 'work', 'details', 'date', 'due'], claim: ['companyId', 'work', 'employee', 'uan', 'due'], challan: ['companyId', 'month', 'item'] };
-export const CONTEXT_LABELS = { fileNo: 'File no.', name: 'Company', assignedTo: 'Assigned to', status: 'Status', companyId: 'Company', work: 'Work', details: 'Details', employee: 'Employee', uan: 'UAN', date: 'Entered on', due: 'Due', month: 'Month', item: 'Item' };
+export const CONTEXT_FIELDS = { company: ['fileNo', 'name', 'assignedTo'], task: ['companyId', 'work', 'details', 'date', 'due'], claim: ['companyId', 'work', 'employee', 'uan', 'due'], note: ['companyId', 'companyName', 'type', 'details', 'date', 'due'], challan: ['companyId', 'month', 'item'] };
+export const CONTEXT_LABELS = { fileNo: 'File no.', name: 'Company', assignedTo: 'Assigned to', status: 'Status', companyId: 'Company', companyName: 'New company / inquiry', type: 'Category', work: 'Work', details: 'Details', employee: 'Employee', uan: 'UAN', date: 'Entered on', due: 'Due', month: 'Month', item: 'Item' };
