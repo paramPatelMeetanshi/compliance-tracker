@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Search, SlidersHorizontal, Plus, Download, X, Columns3, UserCheck } from 'lucide-react';
+import { Search, SlidersHorizontal, Plus, Download, X, Columns3, UserCheck, Trash2 } from 'lucide-react';
 import { api } from '../api.js';
 import { useApp, fmt, fmtTime, downloadCsv } from '../ctx.js';
 import ChangeList from '../components/ChangeList.jsx';
@@ -10,15 +10,15 @@ import usePending from '../hooks/usePending.js';
 
 // filters shown in the Filters panel (assignedTo is added separately for the owner)
 const FILTER_FIELDS = [
-  'status', 'method', 'pf', 'esic', 'bonus', 'pt', 'shop', 'minimumWages', 'glwf', 'factory', 'gratuityAct', 'contractLabourAct',
+  'status', 'method', 'site', 'pf', 'esic', 'bonus', 'pt', 'shop', 'minimumWages', 'glwf', 'factory', 'gratuityAct', 'contractLabourAct',
   'esign', 'dsc', 'documents', 'form5', 'specimenCard', 'designation', 'fileLocation', 'dscToken', 'letterStatus', 'fileRemark',
 ];
 // every column the table can show (company name is always first)
 const COLS = [
-  ['fileNo', 'num'], ['assignedTo', 'staff'], ['status'], ['method'], ['closingDate', 'date'], ['natureOfBusiness'],
+  ['fileNo', 'num'], ['assignedTo', 'staff'], ['status'], ['method'], ['site'], ['closingDate', 'date'], ['natureOfBusiness'],
   ['contactPerson'], ['contactNumber'], ['email'], ['companyAddress'], ['factoryAddress'],
   ['fileLocation'], ['dscToken'], ['letterStatus'], ['fileRemark'], ['instruction'],
-  ['pf'], ['esic'], ['bonus'], ['pt'], ['shop'], ['minimumWages'], ['glwf'], ['factory'], ['gratuityAct'], ['contractLabourAct'],
+  ['pf'], ['esic'], ['bonus'], ['pt'], ['shop'], ['minimumWages'], ['glwf'], ['glwfNumber'], ['factory'], ['gratuityAct'], ['contractLabourAct'],
   ['authorityName'], ['designation'], ['authorityName2'], ['designation2'], ['authorityName3'], ['designation3'],
   ['pfNumber'], ['pfRegion'], ['pfCoverageDate', 'date'], ['pfEmail'], ['pfMobile'],
   ['esign'], ['dsc'], ['dscValidOn', 'date'], ['form5'], ['specimenCard'], ['documents'], ['pfRemarks'],
@@ -31,7 +31,7 @@ const DEFAULT_COLS = ['fileNo', 'assignedTo', 'status', 'method', 'pf', 'esic', 
 const STORE = 'trk.companyCols';
 const TABS_DEF = {
   Basic: [
-    ['fileNo', 'num'], ['name', 'text'], ['assignedTo', 'staff'],
+    ['fileNo', 'num'], ['name', 'text'], ['assignedTo', 'staff'], ['site', 'select'],
     ['fileLocation', 'select'], ['dscToken', 'select'], ['letterStatus', 'select'], ['fileRemark', 'select'],
     ['status', 'select'], ['method', 'select'], ['closingDate', 'date'], ['natureOfBusiness', 'text'],
     ['contactPerson', 'text'], ['contactNumber', 'text'], ['email', 'text'],
@@ -39,7 +39,7 @@ const TABS_DEF = {
   ],
   Registration: [
     ['pf', 'select'], ['esic', 'select'], ['bonus', 'select'], ['pt', 'select'], ['shop', 'select'],
-    ['minimumWages', 'select'], ['glwf', 'select'], ['factory', 'select'], ['gratuityAct', 'select'], ['contractLabourAct', 'select'],
+    ['minimumWages', 'select'], ['glwf', 'select'], ['glwfNumber', 'text'], ['factory', 'select'], ['gratuityAct', 'select'], ['contractLabourAct', 'select'],
   ],
   'Signing Authority': [
     ['authorityName', 'text'], ['designation', 'select'],
@@ -71,6 +71,33 @@ const ONLY_CODES = {
   specimenCard: ['DONE', 'PENDING'],
   documents: ['DONE', 'PENDING'],
 };
+
+const REG_ACTS = [
+  ['pf', 'PF', 'registration_status'], ['esic', 'ESIC', 'registration_status'], ['bonus', 'Bonus', 'yes_no'],
+  ['pt', 'PT', 'registration_status'], ['shop', 'Shop', 'yes_no'], ['minimumWages', 'Minimum Wages', 'yes_no'],
+  ['glwf', 'GLWF', 'yes_no'], ['factory', 'Factory Act', 'registration_status'],
+  ['gratuityAct', 'Gratuity Act', 'yes_no'], ['contractLabourAct', 'Contract Labour Act', 'yes_no'],
+];
+
+function getPendingRegs(c, opt) {
+  const flag = (k, code) => opt(k, code)?.flag;
+  if (!c.name || flag('company_status', c.status) === 'closed') return [];
+  const out = [];
+  for (const [f, label, lk] of REG_ACTS) {
+    if (flag(lk, c[f]) === 'pending') out.push(`${label}: ${c[f] === 'IN_PROCESS' ? 'In Process' : 'Pending'}`);
+  }
+  if (flag('registration_status', c.pf) === 'active' && !c.pfNumber) out.push('PF Number missing');
+  if (flag('registration_status', c.esic) === 'active' && !c.esicNumber) out.push('ESIC Number missing');
+  if (flag('yes_no', c.glwf) === 'active' && !c.glwfNumber) out.push('GLWF No. missing');
+  if (flag('registration_status', c.pt) === 'active' && !c.ptRcNumber && !c.ptEcNumber) out.push('PT RC/EC No. missing');
+  if (flag('yes_no', c.shop) === 'active' && !c.shopLicenseNumber) out.push('Shop License No. missing');
+  if (flag('registration_status', c.factory) === 'active') {
+    if (!c.factoryLicenseNumber) out.push('Factory License No. missing');
+    if (!c.planApproval) out.push('Plan Approval missing');
+    if (!c.stabilityDate && !c.stability) out.push('Stability Certificate missing');
+  }
+  return out;
+}
 
 const addDaysIso = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const addYearsIso = (s, n) => { if (!s || !/^\d{4}-\d{2}-\d{2}/.test(s)) return null; const d = new Date(s + 'T00:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() + n); return d.toISOString().slice(0, 10); };
@@ -115,12 +142,13 @@ export default function Companies({ params }) {
     dsc_this_month: (c) => (dscIds.this_month || []).includes(c.id) || (dscIds.expired || []).includes(c.id),
     both_inactive: (c) => (dscIds.both_inactive || []).includes(c.id),
     stability_due: isStabilityDue,
+    reg_pending: (c) => getPendingRegs(c, opt).length > 0,
   };
   const base = useMemo(() => companies.filter(match), [companies, f, dscIds]);
   const counts = Object.fromEntries(Object.keys(tabFn).map((k) => [k, base.filter(tabFn[k]).length]));
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return base.filter(tabFn[tab] || tabFn.all).filter((c) => !s || [c.name, c.fileNo, c.contactPerson, c.contactNumber, c.natureOfBusiness, c.pfNumber, c.esicNumber, c.factoryLicenseNumber, c.panNumber, c.gstNumber, c.authorityName].some((x) => String(x || '').toLowerCase().includes(s)));
+    return base.filter(tabFn[tab] || tabFn.all).filter((c) => !s || [c.name, c.fileNo, c.contactPerson, c.contactNumber, c.natureOfBusiness, c.pfNumber, c.esicNumber, c.glwfNumber, c.factoryLicenseNumber, c.panNumber, c.gstNumber, c.authorityName].some((x) => String(x || '').toLowerCase().includes(s)));
   }, [base, tab, q, dscIds]);
   const pg = usePaged(rows);
   const nActive = Object.keys(f).filter((k) => f[k]).length;
@@ -138,6 +166,21 @@ export default function Companies({ params }) {
   const text = (c, [k, type]) => (LK[k] ? lab(LK[k], c[k]) : type === 'staff' ? (c[k] ? uname(c[k]) : '') : type === 'date' ? fmt(c[k]) : c[k] ?? '');
   const exp = () => downloadCsv('companies.csv', [[colLabel('name'), ...shownCols.map(([k]) => colLabel(k))], ...rows.map((c) => [c.name || `File #${c.fileNo}`, ...shownCols.map((col) => text(c, col))])]);
   const staffList = meta.staff.filter((u) => u.role === 'employee');
+  const cardScope = useMemo(() => companies.filter((c) => !f.assignedTo || (f.assignedTo === '__none' ? !c.assignedTo : String(c.assignedTo) === f.assignedTo)), [companies, f.assignedTo]);
+  const cardCounts = useMemo(() => ({
+    total: cardScope.length,
+    active: cardScope.filter((c) => c.status === 'ACTIVE').length,
+    closed: cardScope.filter((c) => flag('company_status', c.status) === 'closed').length,
+    hold: cardScope.filter((c) => c.status === 'HOLD').length,
+    statement: cardScope.filter((c) => c.method === 'STATEMENT').length,
+    call: cardScope.filter((c) => c.method === 'CALL').length,
+    pf: cardScope.filter((c) => flag('registration_status', c.pf) === 'active').length,
+    esic: cardScope.filter((c) => flag('registration_status', c.esic) === 'active').length,
+    pt: cardScope.filter((c) => flag('registration_status', c.pt) === 'active').length,
+    factory: cardScope.filter((c) => flag('registration_status', c.factory) === 'active').length,
+    regPending: cardScope.filter((c) => getPendingRegs(c, opt).length > 0).length,
+  }), [cardScope]);
+  const HIDDEN_TAB_LABELS = { dsc_this_month: 'DSC due this month', both_inactive: 'eSign & DSC not active', stability_due: 'Stability due / expiring', reg_pending: 'Registrations & licenses pending / missing numbers' };
   const pageIds = pg.slice.map((c) => c.id); const pageAll = pageIds.length > 0 && pageIds.every((id) => picked.has(id));
   const toggleOne = (id) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const apply = async () => {
@@ -149,7 +192,59 @@ export default function Companies({ params }) {
 
   return (
     <>
-      <Tabs value={tab} onChange={setTab} tabs={[['all', 'All'], ['active', 'Active'], ['hold', 'Hold'], ['closed', 'Closed'], ['statement', 'Statement'], ['call', 'Call'], ['dsc_this_month', 'DSC due this month'], ['both_inactive', 'eSign & DSC not active'], ['stability_due', 'Stability due']].map(([key, label]) => ({ key, label, n: counts[key] }))} />
+      {isAdmin && (
+        <div className="row" style={{ marginBottom: 10 }}>
+          <span className="muted" style={{ fontSize: '.9rem' }}>Showing company summary for:</span>
+          <select className="select" style={{ width: 190 }} value={f.assignedTo || ''} onChange={(e) => setFilter('assignedTo', e.target.value)} aria-label="Summary staff filter">
+            <option value="">All staff</option>
+            {staffList.map((u) => <option key={u.id} value={String(u.id)}>{u.name}</option>)}
+            <option value="__none">Unassigned</option>
+          </select>
+        </div>
+      )}
+
+      {/* Top status summary cards */}
+      <div className="kpi-grid" style={{ marginBottom: 12 }}>
+        <button className="kpi blue" onClick={() => { setTab('all'); }}>
+          <div><div className="big num">{cardCounts.total}</div><div className="klabel">Total companies</div></div>
+        </button>
+        <button className="kpi green" onClick={() => { setTab('active'); }}>
+          <div><div className="big num">{cardCounts.active}</div><div className="klabel">Active companies</div></div>
+        </button>
+        <button className="kpi" onClick={() => { setTab('closed'); }}>
+          <div><div className="big num">{cardCounts.closed}</div><div className="klabel">Closed companies</div></div>
+        </button>
+        <button className="kpi amber" onClick={() => { setTab('hold'); }}>
+          <div><div className="big num">{cardCounts.hold}</div><div className="klabel">Hold companies</div></div>
+        </button>
+      </div>
+
+      {/* Method & registration summary cards */}
+      <div className="mini-cards">
+        {[
+          ['Statement', cardCounts.statement, tab === 'statement', () => setTab(tab === 'statement' ? 'all' : 'statement')],
+          ['Call', cardCounts.call, tab === 'call', () => setTab(tab === 'call' ? 'all' : 'call')],
+          ['PF', cardCounts.pf, f.pf === '__active', () => setFilter('pf', f.pf === '__active' ? undefined : '__active')],
+          ['ESIC', cardCounts.esic, f.esic === '__active', () => setFilter('esic', f.esic === '__active' ? undefined : '__active')],
+          ['PT', cardCounts.pt, f.pt === '__active', () => setFilter('pt', f.pt === '__active' ? undefined : '__active')],
+          ['Factory Act', cardCounts.factory, f.factory === '__active', () => setFilter('factory', f.factory === '__active' ? undefined : '__active')],
+          ['Reg. / Lic. Pending', cardCounts.regPending, tab === 'reg_pending', () => setTab(tab === 'reg_pending' ? 'all' : 'reg_pending')],
+        ].map(([label, n, on, click]) => (
+          <button key={label} className={`mcard ${on ? 'on' : ''}`} onClick={click}>
+            <b className="num">{n}</b>
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {HIDDEN_TAB_LABELS[tab] && (
+        <div className="note row" style={{ marginBottom: 12, justifyContent: 'space-between' }}>
+          <span>Filtered from Dashboard: <b>{HIDDEN_TAB_LABELS[tab]}</b> ({counts[tab]} companies)</span>
+          <button className="btn sm" onClick={() => setTab('all')}><X size={14} />Show all</button>
+        </div>
+      )}
+
+      <Tabs value={tab} onChange={setTab} tabs={[['all', 'All'], ['active', 'Active'], ['hold', 'Hold'], ['closed', 'Closed'], ['statement', 'Statement'], ['call', 'Call']].map(([key, label]) => ({ key, label, n: counts[key] }))} />
       <div className="panel">
         <div className="toolbar">
           <div className="search"><Search size={17} /><input className="input" placeholder="Search company, file no., contact, PF/ESIC/PAN/GST" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search companies" /></div>
@@ -192,7 +287,7 @@ export default function Companies({ params }) {
           {rows.length ? <table className="t"><thead><tr>{bulk && isAdmin && <th style={{ width: 34 }}><input type="checkbox" checked={pageAll} onChange={() => setPicked((p) => { const n = new Set(p); pageIds.forEach((id) => (pageAll ? n.delete(id) : n.add(id))); return n; })} aria-label="Select all on this page" /></th>}<th>{colLabel('name')}</th>{shownCols.map(([k]) => <th key={k}>{colLabel(k)}</th>)}</tr></thead><tbody>
             {pg.slice.map((c) => <tr key={c.id} className={`click ${picked.has(c.id) ? 'picked' : ''}`} onClick={() => (bulk && isAdmin ? toggleOne(c.id) : setSel(c))}>
               {bulk && isAdmin && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={picked.has(c.id)} onChange={() => toggleOne(c.id)} aria-label={`Select ${c.name || `file ${c.fileNo}`}`} /></td>}
-              <td>{c.name ? <b>{c.name}</b> : <span className="nm-miss">File #{c.fileNo}</span>}{pend.byId.get(c.id) && <div className="pendnote"><span className="chip chip-amber">Change sent for approval</span><small>{changeText(app, 'company', pend.byId.get(c.id).changes)}</small></div>}</td>
+              <td>{c.name ? <b>{c.name}</b> : <span className="nm-miss">File #{c.fileNo}</span>}{tab === 'reg_pending' && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>{getPendingRegs(c, opt).map((lbl) => <span key={lbl} className="chip chip-amber" style={{ fontSize: '.74rem' }}>{lbl}</span>)}</div>}{pend.byId.get(c.id) && <div className="pendnote"><span className="chip chip-amber">Change sent for approval</span><small>{changeText(app, 'company', pend.byId.get(c.id).changes)}</small></div>}</td>
               {shownCols.map((col) => <td key={col[0]}>{cell(c, col)}</td>)}</tr>)}
           </tbody></table> : <Empty title="No companies match.">Try clearing a filter{companies.length === 0 ? '. No companies are assigned to you yet.' : '.'}</Empty>}
         </div>
@@ -205,7 +300,7 @@ export default function Companies({ params }) {
 }
 
 export function Profile({ id, onClose }) {
-  const { byId, help, notify, saved, reloadCompanies, chip, companies, isAdmin, meta, uname, today } = useApp();
+  const { byId, help, notify, saved, reloadCompanies, chip, companies, isAdmin, meta, uname, today, go } = useApp();
   const company = id ? byId.get(id) : null;
   const nextNo = companies.reduce((m, c) => Math.max(m, c.fileNo || 0), 0) + 1;
   const [d, setD] = useState(company || { fileNo: nextNo, status: 'ACTIVE', method: 'STATEMENT' }); const [tab, setTab] = useState('Basic'); const [work, setWork] = useState(null);
@@ -214,7 +309,11 @@ export function Profile({ id, onClose }) {
     if (!d.name && !id) return notify('Enter the company name first.', true);
     try { const res = id ? await api.patch(`/companies/${id}`, d) : await api.post('/companies', d); await reloadCompanies(); saved(res, id ? 'Company saved.' : 'Company added.'); onClose(); } catch (e) { notify(e.message, true); setTab('Basic'); }
   };
-  const tabs = id ? [...Object.keys(TABS_DEF), 'Work', 'History'] : Object.keys(TABS_DEF);
+  const tabs = id ? [...Object.keys(TABS_DEF), 'Fees', 'Work', 'History'] : [...Object.keys(TABS_DEF), 'Fees'];
+  const feeRows = Array.isArray(d.fees) ? d.fees : [];
+  const addFeeRow = () => setD((x) => ({ ...x, fees: [...(x.fees || []), { dept: '', fees: '', period: 'Monthly', revisionAmt: '', effectDate: '', status: 'Pending' }] }));
+  const setFeeRow = (idx, key, val) => setD((x) => ({ ...x, fees: (x.fees || []).map((row, i) => (i === idx ? { ...row, [key]: val } : row)) }));
+  const removeFeeRow = (idx) => setD((x) => ({ ...x, fees: (x.fees || []).filter((_, i) => i !== idx) }));
   const [hist, setHist] = useState(null);
   useEffect(() => {
     if (id && (tab === 'History' || tab === 'Factory Department') && !hist) {
@@ -274,6 +373,48 @@ export function Profile({ id, onClose }) {
       <Tabs value={tab} onChange={setTab} tabs={tabs.map((t) => ({ key: t, label: t }))} />
       {!isAdmin && id && tab !== 'Work' && tab !== 'History' && <div className="note" style={{ marginBottom: 12 }}>Your changes are sent to the owner. They take effect once approved.</div>}
       {tab === 'History' ? (!hist ? 'Loading…' : hist.length ? <div>{hist.map((a) => <div key={a.id} className="hist"><div className="row"><b className="grow">{a.summary}</b><Chip color={KINDS[a.kind]?.[0]}>{KINDS[a.kind]?.[1]}</Chip></div><div className="muted" style={{ fontSize: '.9rem', marginBottom: 6 }}>{uname(a.userId)} · {fmtTime(a.at)}</div><ChangeList entity={a.entity} changes={a.changes} /></div>)}</div> : <p className="muted">No changes recorded for this company yet.</p>)
+      : tab === 'Fees' ? (
+        <div>
+          <div className="row" style={{ marginBottom: 12 }}>
+            <div className="grow muted" style={{ fontSize: '.9rem' }}>Department-wise fees, billing period, revisions, and payment status.</div>
+            <button type="button" className="btn sm pri" onClick={addFeeRow}><Plus size={14} />Add fee</button>
+          </div>
+          <datalist id="fee-depts">
+            <option value="PF" /><option value="ESIC" /><option value="PT" /><option value="Factory" /><option value="GLWF" /><option value="Bonus" /><option value="All / Package" />
+          </datalist>
+          {feeRows.length ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {feeRows.map((row, idx) => (
+                <div key={idx} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 12, background: '#fafbfc' }}>
+                  <div className="form" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+                    <Field label="Dept"><input className="input" list="fee-depts" value={row.dept ?? ''} onChange={(e) => setFeeRow(idx, 'dept', e.target.value)} placeholder="PF / ESIC / Factory…" /></Field>
+                    <Field label="Fees (₹)"><input type="number" className="input" value={row.fees ?? ''} onChange={(e) => setFeeRow(idx, 'fees', e.target.value === '' ? '' : Number(e.target.value))} /></Field>
+                    <Field label="Period">
+                      <select className="select" value={row.period || 'Monthly'} onChange={(e) => setFeeRow(idx, 'period', e.target.value)}>
+                        <option value="Monthly">Monthly</option>
+                        <option value="Quarterly">Quarterly</option>
+                        <option value="Half Yearly">Half Yearly</option>
+                        <option value="Yearly">Yearly</option>
+                      </select>
+                    </Field>
+                    <Field label="Revision Amt (₹)"><input type="number" className="input" value={row.revisionAmt ?? ''} onChange={(e) => setFeeRow(idx, 'revisionAmt', e.target.value === '' ? '' : Number(e.target.value))} /></Field>
+                    <Field label="Effect Date"><input type="date" className="input" value={row.effectDate ?? ''} onChange={(e) => setFeeRow(idx, 'effectDate', e.target.value)} /></Field>
+                    <Field label="Status">
+                      <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                        <select className="select" value={row.status || 'Pending'} onChange={(e) => setFeeRow(idx, 'status', e.target.value)}>
+                          <option value="Pending">Pending</option>
+                          <option value="Paid">Paid</option>
+                        </select>
+                        <button type="button" className="btn sm ghost danger" onClick={() => removeFeeRow(idx)} aria-label="Remove fee row"><Trash2 size={15} /></button>
+                      </div>
+                    </Field>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : <Empty title="No fees added yet.">Click "+ Add fee" to add department fees, period, and revision details.</Empty>}
+        </div>
+      )
       : tab === 'Work' ? (!work ? 'Loading…' : <>
         <h3>KYC ({work.t.length})</h3>{work.t.length ? <table className="t"><tbody>{work.t.map((x) => <tr key={x.id}><td>{chip('compliance_work', x.work)}</td><td>{x.details}</td><td>{chip('task_status', x.status)}</td></tr>)}</tbody></table> : <p className="muted">No KYC jobs yet.</p>}
         <h3 style={{ marginTop: 18 }}>Claims ({work.c.length})</h3>{work.c.length ? <table className="t"><tbody>{work.c.map((x) => <tr key={x.id}><td>{chip('claim_work', x.work)}</td><td>{x.employee}</td><td>{chip('claim_status', x.status)}</td></tr>)}</tbody></table> : <p className="muted">No claims yet.</p>}</>)
@@ -287,6 +428,25 @@ export function Profile({ id, onClose }) {
                 : type === 'staff' ? <select className="select" value={d[k] ?? ''} disabled={!isAdmin} onChange={(e) => set(k, e.target.value ? Number(e.target.value) : null)}><option value="">— Unassigned —</option>{meta.staff.filter((u) => u.role === 'employee').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
                 : <LookupSelect lk={LK[k]} value={d[k]} onlyCodes={ONLY_CODES[k]} onChange={(v) => set(k, v)} />}
             </Field>); })}</div>
+          {tab === 'Registration' && (() => {
+            const missing = getPendingRegs(d, (k, code) => meta.lookups[k]?.options.find((o) => o.code === code));
+            return (
+              <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {missing.length > 0 && (
+                  <div style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', borderRadius: 12, padding: '10px 14px' }}>
+                    <b style={{ fontSize: '.9rem', color: 'var(--amber)' }}>Pending / Missing registrations &amp; numbers ({missing.length}):</b>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                      {missing.map((lbl) => <span key={lbl} className="chip chip-amber" style={{ background: '#fff', fontSize: '.8rem' }}>{lbl}</span>)}
+                    </div>
+                  </div>
+                )}
+                <div className="note row" style={{ justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: '.9rem' }}>Need dated reminders for <b>Plan Approval, Factory License, Stability, PF, or ESIC</b>? Track them in <b>Notes &amp; reminders</b>.</span>
+                  <button type="button" className="btn sm" onClick={() => { onClose(); go('notes', { type: 'REGISTRATION_LICENSE', tab: 'pending' }); }}>Open Notes</button>
+                </div>
+              </div>
+            );
+          })()}
           {tab === 'Factory Department' && (
             <div style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: 16 }}>
               {[

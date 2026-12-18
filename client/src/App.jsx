@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { LayoutDashboard, CalendarCheck, Building2, KeyRound, ClipboardCheck, ReceiptText, HandCoins, Mailbox, FileBarChart, SlidersHorizontal, Users as UsersIcon, LogOut, ShieldCheck, RotateCcw, ListChecks, History } from 'lucide-react';
+import { LayoutDashboard, CalendarCheck, Building2, KeyRound, ClipboardCheck, ReceiptText, HandCoins, Mailbox, FileBarChart, SlidersHorizontal, Users as UsersIcon, LogOut, ShieldCheck, RotateCcw, ListChecks, History, StickyNote } from 'lucide-react';
 import { api, setUser, getPass } from './api.js';
 import { Ctx } from './ctx.js';
 import { Chip } from './components/ui.jsx';
@@ -12,6 +12,7 @@ import Today from './pages/Today.jsx';
 import Companies from './pages/Companies.jsx';
 import Dsc from './pages/Dsc.jsx';
 import Work from './pages/Work.jsx';
+import Notes from './pages/Notes.jsx';
 import Challans from './pages/Challans.jsx';
 import Register from './pages/Register.jsx';
 import Reports from './pages/Reports.jsx';
@@ -21,14 +22,14 @@ import Users from './pages/Users.jsx';
 const NAV = [
   ['Home', [['dashboard', 'Dashboard', LayoutDashboard], ['today', 'Today', CalendarCheck]]],
   ['Clients', [['companies', 'Companies', Building2]]],
-  ['Work', [['tasks', 'KYC', ClipboardCheck], ['challans', 'Compliance', ReceiptText], ['claims', 'Claims & complaints', HandCoins], ['dsc', 'DSC & eSign', KeyRound]]],
+  ['Work', [['tasks', 'KYC', ClipboardCheck], ['challans', 'Compliance', ReceiptText], ['claims', 'Claims & complaints', HandCoins], ['dsc', 'DSC & eSign', KeyRound], ['notes', 'Notes & reminders', StickyNote]]],
   ['Register', [['register', 'Inward / Outward', Mailbox]]],
-  ['Reports', [['report', 'Pending by company', FileBarChart]]],
+  ['Reports', [['report', 'Company Working Report', FileBarChart]]],
   ['Review', [['approvals', 'Approvals', ListChecks], ['activity', 'Activity log', History]]],
   ['Settings', [['masters', 'Masters', SlidersHorizontal], ['users', 'Users & access', UsersIcon]]],
 ];
-const PAGES = { approvals: Approvals, activity: Activity, dashboard: Dashboard, today: Today, companies: Companies, dsc: Dsc, tasks: (p) => <Work kind="tasks" {...p} />, claims: (p) => <Work kind="claims" {...p} />, challans: Challans, register: Register, report: Reports, masters: Masters, users: Users };
-const TITLES = { approvals: ['Approvals', 'Changes waiting for the owner, and what happened to each one.'], activity: ['Activity log', 'Who changed what, and when.'], dashboard: ['Dashboard', 'Pending work for each staff member. Click any number to see the list.'], today: ['Today', 'What to do today.'], companies: ['Companies', 'Every client company in one place.'], dsc: ['DSC & eSign', 'Expiry, follow-ups and companies that cannot file.'], tasks: ['KYC', 'UAN, TIC, UAN & TIC, PF KYC, TIC update and E-Nomination jobs.'], claims: ['Claims & complaints', 'Employee PF claims with due dates.'], challans: ['Compliance', 'Monthly returns & receipts checklist (PF, ESIC, PT, ER-1).'], register: ['Inward / Outward', 'Documents, DSC tokens and letters coming in and going out.'], report: ['Pending by company', 'Which company still has work open.'], masters: ['Masters', 'Every dropdown, status and time limit in the app.'], users: ['Users & access', 'Who can see which companies.'] };
+const PAGES = { approvals: Approvals, activity: Activity, dashboard: Dashboard, today: Today, companies: Companies, dsc: Dsc, tasks: (p) => <Work kind="tasks" {...p} />, claims: (p) => <Work kind="claims" {...p} />, notes: Notes, challans: Challans, register: Register, report: Reports, masters: Masters, users: Users };
+const TITLES = { approvals: ['Approvals', 'Changes waiting for the owner, and what happened to each one.'], activity: ['Activity log', 'Who changed what, and when.'], dashboard: ['Dashboard', 'Pending work for each staff member. Click any number to see the list.'], today: ['Today', 'What to do today.'], companies: ['Companies', 'Every client company in one place.'], dsc: ['DSC & eSign', 'Expiry, follow-ups and companies that cannot file.'], tasks: ['KYC', 'UAN & TIC, PF KYC, TIC update and E-Nomination jobs.'], claims: ['Claims & complaints', 'Employee PF claims with due dates.'], notes: ['Notes & reminders', 'Calls, notices, inspections, misc work and new company inquiries.'], challans: ['Compliance', 'Monthly returns & receipts checklist (PF, ESIC, PT, ER-1).'], register: ['Inward / Outward', 'Documents, DSC tokens and letters coming in and going out.'], report: ['Company Working Report', 'Done and pending work across KYC, Compliance, Claims, DSC/eSign, and Fees.'], masters: ['Masters', 'Every dropdown, status and time limit in the app.'], users: ['Users & access', 'Who can see which companies.'] };
 
 function Login({ onPick }) {
   const [users, setUsers] = useState([]);
@@ -69,7 +70,7 @@ export default function App() {
   const reloadMeta = useCallback(() => api.get('/meta').then(setMeta), []);
   const reloadCompanies = useCallback(() => api.get('/companies').then(setCompanies), []);
   useEffect(() => { if (!uid) return; Promise.all([reloadMeta(), reloadCompanies()]).catch(() => { setUser(null); setUid(null); }); }, [uid, reloadMeta, reloadCompanies]);
-  useEffect(() => { if (meta) api.get('/dashboard').then((d) => setBadge(d.alerts.overdueTasks + d.alerts.overdueClaims)); }, [meta, nav.page]);
+  useEffect(() => { if (meta) api.get('/dashboard').then((d) => setBadge(d.alerts.overdueTasks + d.alerts.overdueClaims + (d.alerts.overdueNotes || 0))); }, [meta, nav.page]);
 
   const notify = useCallback((msg, err) => { setToast({ msg, err }); setTimeout(() => setToast(null), 2600); }, []);
   const go = useCallback((page, params = {}) => { setNav({ page, params }); window.scrollTo(0, 0); }, []);
