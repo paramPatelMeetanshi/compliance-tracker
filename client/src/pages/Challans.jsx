@@ -15,6 +15,24 @@ function Cell({ value, pending, onChange, label }) {
   );
 }
 
+function BenefitsCell({ cellKey, value, pending, onSave, label }) {
+  return (
+    <input
+      key={`${cellKey}|${value || ''}`}
+      className={`cell ${pending ? 'pendcell' : ''}`}
+      style={{ minWidth: 145 }}
+      defaultValue={value || ''}
+      placeholder="—"
+      aria-label={label}
+      title={pending ? 'Waiting for owner approval' : undefined}
+      onBlur={(e) => {
+        const v = e.target.value.trim();
+        if (v !== (value || '')) onSave(v);
+      }}
+    />
+  );
+}
+
 // the financial year (April to March) that a given date falls in
 const fyStart = (iso) => (+iso.slice(5, 7) >= 4 ? +iso.slice(0, 4) : +iso.slice(0, 4) - 1);
 const isDueInMonth = (item, ym) => {
@@ -34,12 +52,19 @@ export default function Challans({ params = {} }) {
   const [view, setView] = useState('month'); // 'month' | 'company' | 'pending'
   const [pend, setPend] = useState({}); // my requests waiting for approval: `${companyId}|${month}|${item}` -> status
   const items = meta.lookups.challan_item.options.filter((o) => o.active);
-  const loadPend = () => { if (!isAdmin) api.get('/requests?status=pending&entity=challan').then((r) => setPend(Object.fromEntries(r.map((x) => [`${x.data.companyId}|${x.data.month}|${x.data.item}`, x.data.status || ''])))); };
+  const loadPend = () => { if (!isAdmin) api.get('/requests?status=pending&entity=challan').then((r) => setPend(Object.fromEntries(r.map((x) => [`${x.data.companyId}|${x.data.month}|${x.data.item}`, x.data.item === 'GOVT_BENEFITS' ? (x.data.text || '') : (x.data.status || '')])))); };
   useEffect(loadPend, []);
   const set = async (companyId, month, item, status, apply) => {
     try {
       const res = await api.put('/challans', { companyId, month, item, status: status || null });
       if (res?.pending) setPend((p) => ({ ...p, [`${companyId}|${month}|${item}`]: status || '' })); else apply(status || undefined);
+      saved(res, 'Saved.');
+    } catch (e) { notify(e.message, true); }
+  };
+  const setBenefits = async (companyId, month, text, apply) => {
+    try {
+      const res = await api.put('/challans', { companyId, month, item: 'GOVT_BENEFITS', text });
+      if (res?.pending) setPend((p) => ({ ...p, [`${companyId}|${month}|GOVT_BENEFITS`]: text || '' })); else apply(text || undefined);
       saved(res, 'Saved.');
     } catch (e) { notify(e.message, true); }
   };
@@ -52,9 +77,9 @@ export default function Challans({ params = {} }) {
       </div>
       {!isAdmin && <div className="note" style={{ marginBottom: 12 }}>Changes you make here go to the owner for approval. A cell with an amber outline is waiting for approval.</div>}
       {view === 'month'
-        ? <ByMonth items={items} pend={pend} setPend={setPend} set={set} today={today} params={params} />
+        ? <ByMonth items={items} pend={pend} setPend={setPend} set={set} setBenefits={setBenefits} today={today} params={params} />
         : view === 'company'
-          ? <ByCompany items={items} pend={pend} set={set} today={today} />
+          ? <ByCompany items={items} pend={pend} set={set} setBenefits={setBenefits} today={today} />
           : <PendingMonths today={today} />}
     </>
   );
@@ -70,7 +95,7 @@ const buildMonthsWindow = (today, extraMonths = []) => {
   return [...s].sort((a, b) => b.localeCompare(a));
 };
 
-function ByMonth({ items, pend, setPend, set, today, params = {} }) {
+function ByMonth({ items, pend, setPend, set, setBenefits, today, params = {} }) {
   const { companies, meta, opt, isAdmin, cname, notify, saved, reloadMeta } = useApp();
   const [month, setMonth] = useState(params.month || ''); // '' = All months
   const [cells, setCells] = useState(null);
@@ -86,7 +111,10 @@ function ByMonth({ items, pend, setPend, set, today, params = {} }) {
   useEffect(() => {
     api.get('/challans?all=1').then((r) => {
       const map = {};
-      for (const x of r) if (x.status) map[`${x.companyId}|${x.month}|${x.item}`] = x.status;
+      for (const x of r) {
+        if (x.item === 'GOVT_BENEFITS') { if (x.text) map[`${x.companyId}|${x.month}|${x.item}`] = x.text; }
+        else if (x.status) map[`${x.companyId}|${x.month}|${x.item}`] = x.status;
+      }
       setCells(map);
     });
   }, []);
@@ -113,7 +141,7 @@ function ByMonth({ items, pend, setPend, set, today, params = {} }) {
     const out = [];
     for (const m of dataMonths) {
       for (const c of activeCompanies) {
-        if (items.some((i) => val(c.id, m, i.code))) out.push({ c, month: m });
+        if (items.some((i) => val(c.id, m, i.code)) || val(c.id, m, 'GOVT_BENEFITS')) out.push({ c, month: m });
       }
     }
     return out;
@@ -182,11 +210,12 @@ function ByMonth({ items, pend, setPend, set, today, params = {} }) {
                 <tr>
                   <th className="sticky1" style={{ zIndex: 2 }}>Company</th>
                   <th>Month</th>
+                  <th>GOVT Benefits</th>
                   {items.map((i) => {
                     const dueNow = month ? isDueInMonth(i, month) : false;
                     return (
                       <th key={i.code} style={dueNow && i.dueMonths?.length ? { background: 'var(--saffron-bg)', color: 'var(--saffron-ink)' } : undefined}>
-                        <div>{i.label}</div>
+                        <div style={{ whiteSpace: 'normal', minWidth: 112, maxWidth: 150 }}>{i.label}</div>
                         {i.dueNote && <div style={{ fontSize: '.7rem', fontWeight: 400, opacity: 0.85, whiteSpace: 'normal', maxWidth: 112 }}>{i.dueNote}</div>}
                       </th>
                     );
@@ -198,6 +227,20 @@ function ByMonth({ items, pend, setPend, set, today, params = {} }) {
                   <tr key={`${r.c.id}|${r.month}`}>
                     <td className="sticky1"><b>{r.c.name}</b></td>
                     <td className="num" style={{ whiteSpace: 'nowrap' }}><span className="chip chip-blue">{fmtMonth(r.month)}</span></td>
+                    <td>
+                      <BenefitsCell
+                        cellKey={`${r.c.id}|${r.month}`}
+                        value={val(r.c.id, r.month, 'GOVT_BENEFITS')}
+                        pending={`${r.c.id}|${r.month}|GOVT_BENEFITS` in pend}
+                        label={`${r.c.name} ${fmtMonth(r.month)} GOVT Benefits`}
+                        onSave={(txt) => setBenefits(r.c.id, r.month, txt, (v) => setCells((x) => {
+                          const next = { ...x };
+                          if (v) next[`${r.c.id}|${r.month}|GOVT_BENEFITS`] = v;
+                          else delete next[`${r.c.id}|${r.month}|GOVT_BENEFITS`];
+                          return next;
+                        }))}
+                      />
+                    </td>
                     {items.map((i) => {
                       const dueCell = !month && i.dueMonths?.length && isDueInMonth(i, r.month);
                       return (
@@ -224,8 +267,9 @@ function ByMonth({ items, pend, setPend, set, today, params = {} }) {
         <AddComplianceModal
           items={items}
           defaultMonth={month || today.slice(0, 7)}
+          getBenefits={(cid, m) => val(cid, m, 'GOVT_BENEFITS') || ''}
           onClose={() => setMarking(false)}
-          onSave={async ({ companyId, month: m, selectedItems, status }) => {
+          onSave={async ({ companyId, month: m, selectedItems, status, govtBenefits, benefitsChanged }) => {
             let pendingCount = 0;
             try {
               const updates = {};
@@ -239,6 +283,15 @@ function ByMonth({ items, pend, setPend, set, today, params = {} }) {
                   updates[`${companyId}|${m}|${item}`] = status || undefined;
                 }
               }
+              if (benefitsChanged) {
+                const res = await api.put('/challans', { companyId, month: m, item: 'GOVT_BENEFITS', text: govtBenefits });
+                if (res?.pending) {
+                  pendingCount++;
+                  pendUpdates[`${companyId}|${m}|GOVT_BENEFITS`] = govtBenefits || '';
+                } else {
+                  updates[`${companyId}|${m}|GOVT_BENEFITS`] = govtBenefits || undefined;
+                }
+              }
               if (Object.keys(pendUpdates).length) setPend((p) => ({ ...p, ...pendUpdates }));
               if (Object.keys(updates).length) setCells((x) => {
                 const next = { ...x };
@@ -248,7 +301,8 @@ function ByMonth({ items, pend, setPend, set, today, params = {} }) {
                 return next;
               });
               setMarking(false);
-              const label = `${plural(selectedItems.length, 'item')} for ${cname(companyId)} (${fmtMonth(m)})`;
+              const count = selectedItems.length + (benefitsChanged ? 1 : 0);
+              const label = `${plural(count, 'update')} for ${cname(companyId)} (${fmtMonth(m)})`;
               if (pendingCount) saved({ pending: true }, `Sent ${label} for owner approval.`);
               else notify(`Saved ${label}.`);
             } catch (e) {
@@ -334,7 +388,7 @@ function AddComplianceTypeModal({ onClose, onSave }) {
   );
 }
 
-function AddComplianceModal({ items, defaultMonth, onClose, onSave }) {
+function AddComplianceModal({ items, defaultMonth, getBenefits, onClose, onSave }) {
   const { meta } = useApp();
   const statusOpts = meta.lookups.challan_status.options.filter((o) => o.active !== false);
   const defaultStatus = statusOpts.find((o) => o.flag === 'pending')?.code || statusOpts[0]?.code || '';
@@ -342,13 +396,19 @@ function AddComplianceModal({ items, defaultMonth, onClose, onSave }) {
   const [companyId, setCompanyId] = useState(null);
   const [picked, setPicked] = useState([]);
   const [status, setStatus] = useState(defaultStatus);
+  const initialBenefits = companyId && m ? getBenefits(companyId, m) : '';
+  const [govtBenefits, setGovtBenefits] = useState('');
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => { setGovtBenefits(initialBenefits); }, [companyId, m, initialBenefits]);
+
+  const benefitsChanged = govtBenefits.trim() !== initialBenefits;
+  const canSave = !!companyId && !!m && (picked.length > 0 || benefitsChanged);
   const toggle = (code) => setPicked((p) => (p.includes(code) ? p.filter((x) => x !== code) : [...p, code]));
   const submit = async () => {
-    if (!companyId || !picked.length || !m) return;
+    if (!canSave) return;
     setBusy(true);
-    try { await onSave({ companyId, month: m, selectedItems: picked, status }); }
+    try { await onSave({ companyId, month: m, selectedItems: picked, status, govtBenefits: govtBenefits.trim(), benefitsChanged }); }
     finally { setBusy(false); }
   };
 
@@ -358,7 +418,7 @@ function AddComplianceModal({ items, defaultMonth, onClose, onSave }) {
       onClose={onClose}
       footer={<>
         <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-        <button className="btn pri" disabled={!companyId || !picked.length || !m || busy} onClick={submit}>
+        <button className="btn pri" disabled={!canSave || busy} onClick={submit}>
           {busy ? 'Saving…' : picked.length > 1 ? `Save (${picked.length} items)` : 'Save'}
         </button>
       </>}
@@ -372,10 +432,11 @@ function AddComplianceModal({ items, defaultMonth, onClose, onSave }) {
             {statusOpts.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
           </select>
         </Field>
-      </div>
-      <div style={{ marginTop: 12 }}>
         <Field label="Company">
           <CompanyPicker value={companyId} onChange={setCompanyId} placeholder="Search company name or file no." />
+        </Field>
+        <Field label="GOVT Benefits">
+          <input className="input" value={govtBenefits} onChange={(e) => setGovtBenefits(e.target.value)} placeholder="e.g. PMRPY, PMVBRY, ABRY…" />
         </Field>
       </div>
       <div style={{ marginTop: 14 }}>
@@ -404,12 +465,13 @@ function AddComplianceModal({ items, defaultMonth, onClose, onSave }) {
   );
 }
 
-function ByCompany({ items, pend, set, today }) {
+function ByCompany({ items, pend, set, setBenefits, today }) {
   const { cname, byId } = useApp();
   const [cid, setCid] = useState(null); const [fy, setFy] = useState(fyStart(today)); const [cells, setCells] = useState({});
-  useEffect(() => { if (cid) api.get(`/challans?companyId=${cid}`).then((r) => setCells(Object.fromEntries(r.map((x) => [`${x.month}|${x.item}`, x.status])))); else setCells({}); }, [cid]);
+  useEffect(() => { if (cid) api.get(`/challans?companyId=${cid}`).then((r) => setCells(Object.fromEntries(r.map((x) => [`${x.month}|${x.item}`, x.item === 'GOVT_BENEFITS' ? x.text : x.status])))); else setCells({}); }, [cid]);
   const months = Array.from({ length: 12 }, (_, i) => { const m = ((i + 3) % 12) + 1; const y = m >= 4 ? fy : fy + 1; return `${y}-${String(m).padStart(2, '0')}`; });
   const val = (m, i) => (`${cid}|${m}|${i.code}` in pend ? pend[`${cid}|${m}|${i.code}`] : cells[`${m}|${i.code}`]);
+  const benefitsVal = (m) => (`${cid}|${m}|GOVT_BENEFITS` in pend ? pend[`${cid}|${m}|GOVT_BENEFITS`] : cells[`${m}|GOVT_BENEFITS`]);
   const years = []; for (let y = fyStart(today) + 1; y >= fyStart(today) - 3; y--) years.push(y);
   return (
     <div className="panel">
@@ -424,9 +486,10 @@ function ByCompany({ items, pend, set, today }) {
             <thead>
               <tr>
                 <th>Month</th>
+                <th>GOVT Benefits</th>
                 {items.map((i) => (
                   <th key={i.code}>
-                    <div>{i.label}</div>
+                    <div style={{ whiteSpace: 'normal', minWidth: 112, maxWidth: 150 }}>{i.label}</div>
                     {i.dueNote && <div style={{ fontSize: '.7rem', fontWeight: 400, color: 'var(--muted)', whiteSpace: 'normal', maxWidth: 112 }}>{i.dueNote}</div>}
                   </th>
                 ))}
@@ -436,6 +499,20 @@ function ByCompany({ items, pend, set, today }) {
               {months.map((m) => (
                 <tr key={m} style={m === today.slice(0, 7) ? { background: 'var(--saffron-bg)' } : undefined}>
                   <td><b>{fmtMonth(m)}</b></td>
+                  <td>
+                    <BenefitsCell
+                      cellKey={`${cid}|${m}`}
+                      value={benefitsVal(m)}
+                      pending={`${cid}|${m}|GOVT_BENEFITS` in pend}
+                      label={`${byId.get(cid)?.name} ${fmtMonth(m)} GOVT Benefits`}
+                      onSave={(txt) => setBenefits(cid, m, txt, (v) => setCells((x) => {
+                        const next = { ...x };
+                        if (v) next[`${m}|GOVT_BENEFITS`] = v;
+                        else delete next[`${m}|GOVT_BENEFITS`];
+                        return next;
+                      }))}
+                    />
+                  </td>
                   {items.map((i) => {
                     const dueNow = isDueInMonth(i, m);
                     return (
