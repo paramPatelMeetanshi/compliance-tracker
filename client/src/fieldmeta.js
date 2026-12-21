@@ -56,7 +56,7 @@ export const ENTITY = {
     labels: { date: 'Date', direction: 'In / Out', companyId: 'Company', party: 'Party', details: 'Details', counterparty: 'Sent to / received by', docket: 'Docket no.', price: 'Courier price (₹)', updateCompany: 'Update company location' } },
   note: { name: 'Note / reminder', lk: { type: 'note_type', status: 'note_status' }, dates: ['date', 'due', 'done'], company: ['companyId'],
     labels: { date: 'Date', companyId: 'Company', companyName: 'New company / inquiry', contactNumber: 'Phone', type: 'Category', details: 'Details', due: 'Reminder date', status: 'Status', done: 'Done on' } },
-  challan: { name: 'Compliance (monthly)', lk: { status: 'challan_status' }, dates: [], labels: { status: 'Status' } },
+  challan: { name: 'Compliance (monthly)', lk: { status: 'challan_status' }, dates: [], labels: { status: 'Status', text: 'GOVT Benefits' } },
   setting: { name: 'Setting', lk: {}, dates: [], labels: {} },
 };
 

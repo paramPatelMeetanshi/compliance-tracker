@@ -78,7 +78,15 @@ function contextOf(op) {
 }
 function diff(op) {
   const out = [];
-  if (op.entity === 'challan') { out.push({ field: 'status', from: challanRow(op.data)?.status ?? null, to: op.data.status ?? null }); return out; }
+  if (op.entity === 'challan') {
+    if (op.data.item === 'GOVT_BENEFITS') {
+      const from = challanRow(op.data)?.text ?? null;
+      const to = (op.data.text || '').trim() || null;
+      if (from !== to) out.push({ field: 'text', from, to });
+      return out;
+    }
+    out.push({ field: 'status', from: challanRow(op.data)?.status ?? null, to: op.data.status ?? null }); return out;
+  }
   const rec = op.action === 'update' ? findRec(op) : null;
   for (const [k, v] of Object.entries(op.data)) {
     if (k === 'id') continue;
@@ -105,7 +113,9 @@ function describe(op) {
       if (op.action === 'create') return `Add note (${tp}) for ${who}`;
       return `${makeLookups(db).flag('note_status', d.status) === 'done' ? 'Mark done' : 'Edit'} note (${tp}) for ${who}`;
     }
-    case 'challan': return `${lab('challan_item', d.item)} ${d.month} for ${cname(d.companyId)}: ${lab('challan_status', challanRow(d)?.status)} → ${lab('challan_status', d.status)}`;
+    case 'challan': return d.item === 'GOVT_BENEFITS'
+      ? `GOVT Benefits ${d.month} for ${cname(d.companyId)}: ${challanRow(d)?.text || '—'} → ${(d.text || '').trim() || '—'}`
+      : `${lab('challan_item', d.item)} ${d.month} for ${cname(d.companyId)}: ${lab('challan_status', challanRow(d)?.status)} → ${lab('challan_status', d.status)}`;
     default: return 'Change';
   }
 }
@@ -174,7 +184,14 @@ function applyOp(op, actorName = null) {
     return r;
   }
   if (entity === 'challan') {
-    const row = challanRow(data); const status = data.status || null;
+    const row = challanRow(data);
+    if (data.item === 'GOVT_BENEFITS') {
+      const text = (data.text || '').trim() || null;
+      if (row) row.text = text;
+      else if (text) db.challans.push({ companyId: Number(data.companyId), month: data.month, item: 'GOVT_BENEFITS', status: null, text });
+      return { ok: true };
+    }
+    const status = data.status || null;
     if (row) row.status = status; else db.challans.push({ companyId: Number(data.companyId), month: data.month, item: data.item, status });
     return { ok: true };
   }
@@ -345,9 +362,12 @@ app.get('/api/challans', (req, res) => {
   res.json(db.challans.filter((c) => c.month === req.query.month && canSee(req.user, c.companyId)));
 });
 app.put('/api/challans', h((req, res) => {
-  const { companyId, month, item, status } = req.body;
+  const { companyId, month, item, status, text } = req.body;
   if (!canSee(req.user, Number(companyId))) bad('You do not have access to this company.', 403);
-  return mutate(req, res, { entity: 'challan', action: 'set', data: { companyId: Number(companyId), month, item, status: status || null } });
+  const data = item === 'GOVT_BENEFITS'
+    ? { companyId: Number(companyId), month, item, text: text ?? '' }
+    : { companyId: Number(companyId), month, item, status: status || null };
+  return mutate(req, res, { entity: 'challan', action: 'set', data });
 }));
 
 // ---------------------------------------------------------------------------------- dashboard / report
@@ -501,7 +521,7 @@ app.get('/api/report/working', (req, res) => {
 
   const summarize = (c) => {
     const kycRows = db.tasks.filter((x) => x.companyId === c.id && inRange(x));
-    const compRows = db.challans.filter((x) => x.companyId === c.id && monthSet.has(x.month));
+    const compRows = db.challans.filter((x) => x.companyId === c.id && monthSet.has(x.month) && x.item !== 'GOVT_BENEFITS');
     const claimRows = db.claims.filter((x) => x.companyId === c.id && inRange(x) && isClaimReportRow(x));
     const fees = Array.isArray(c.fees) ? c.fees : [];
     const pendingFees = fees.filter((f) => (f.status || 'Pending') === 'Pending');
@@ -571,7 +591,7 @@ app.get('/api/report/staff-working', (req, res) => {
     const compIds = new Set(comps.map((c) => c.id));
 
     const kycRows = db.tasks.filter((x) => compIds.has(x.companyId) && inRange(x));
-    const compRows = period === 'day' ? [] : db.challans.filter((x) => compIds.has(x.companyId) && monthSet.has(x.month));
+    const compRows = period === 'day' ? [] : db.challans.filter((x) => compIds.has(x.companyId) && monthSet.has(x.month) && x.item !== 'GOVT_BENEFITS');
     const claimRows = db.claims.filter((x) => compIds.has(x.companyId) && inRange(x) && isClaimReportRow(x));
     const noteRows = (db.notes || []).filter((x) => {
       if (!canSeeNote(req.user, x) || !inRange(x)) return false;
